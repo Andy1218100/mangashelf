@@ -2,7 +2,9 @@
 // Biblioteca de cada usuario: series que sigue, enlaces a las webs donde se publican,
 // el capítulo por el que va y el último capítulo detectado en cada web.
 const crypto = require('crypto');
-const { db, save } = require('./db');
+const fs = require('fs');
+const path = require('path');
+const { db, save, DATA_DIR } = require('./db');
 const { fetchPage, normalizeUrl } = require('./fetchpage');
 const { detect, compileUserRegex, diagnose } = require('./detect');
 const connectors = require('./connectors');
@@ -23,6 +25,29 @@ function chapterValue(v, name = 'capítulo') {
   return Math.round(n * 100) / 100;
 }
 const optUrl = (u) => { if (!u) return null; try { return normalizeUrl(u).href; } catch { return null; } };
+
+// ---------- Portada manual ----------
+// La portada que subes tú se guarda como archivo en DATA_DIR/covers y tiene prioridad sobre la de la web.
+const COVER_DIR = path.join(DATA_DIR, 'covers');
+const MAX_COVER = 2 * 1024 * 1024;
+const COVER_TYPES = ['jpg', 'png', 'webp', 'gif'];
+const coverPath = (id, ext) => path.join(COVER_DIR, `${id}.${ext}`);
+
+// El tipo se decide por los primeros bytes, nunca por lo que diga el navegador (y SVG queda fuera a propósito).
+function sniffImage(b) {
+  if (b.length < 12) return null;
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+  if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  if (b.toString('latin1', 0, 3) === 'GIF') return 'gif';
+  return null;
+}
+function removeCoverFile(s) {
+  if (s.coverFile) { try { fs.unlinkSync(coverPath(s.id, s.coverFile)); } catch { /* ya no estaba */ } }
+  delete s.coverFile;
+  delete s.coverAt;
+}
+const coverOf = (s) => (s.coverFile ? `/api/series/${s.id}/cover?v=${s.coverAt}` : s.cover);
 
 // ---------- Sitios ----------
 function siteFor(uid, url) {
@@ -135,7 +160,7 @@ function view(s) {
   });
   const best = links.reduce((b, l) => (l.latest !== null && (!b || l.latest > b.latest) ? l : b), null);
   const behind = best && s.read !== null ? Math.max(0, Math.round((best.latest - s.read) * 100) / 100) : null;
-  return { ...s, links, best: best ? { linkId: best.id, siteName: best.siteName, latest: best.latest, url: best.latestUrl || best.url } : null, behind };
+  return { ...s, cover: coverOf(s), links, best: best ? { linkId: best.id, siteName: best.siteName, latest: best.latest, url: best.latestUrl || best.url } : null, behind };
 }
 
 const seriesOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).map(view);
@@ -163,15 +188,40 @@ function updateSeries(uid, id, body) {
   if (body.title !== undefined) { const t = cleanTitle(body.title); if (!t) throw httpError(400, 'Falta el título'); s.title = t; }
   if (body.status !== undefined) { if (!STATUSES.includes(body.status)) throw httpError(400, 'Estado no válido'); s.status = body.status; }
   if (body.read !== undefined) { s.read = chapterValue(body.read); s.readAt = now(); if (body.readUrl !== undefined) s.readUrl = optUrl(body.readUrl); }
-  if (body.cover !== undefined) s.cover = optUrl(body.cover);
+  if (body.cover !== undefined) { s.cover = optUrl(body.cover); removeCoverFile(s); } // una dirección (o vacío) sustituye a la portada subida
   if (body.notes !== undefined) s.notes = String(body.notes || '').slice(0, 2000);
   s.updatedAt = now();
   save();
   return view(s);
 }
 
+// Guarda la imagen subida (bytes en bruto) como portada de la serie.
+function setCoverFile(uid, id, buf) {
+  const s = ownSeries(uid, id);
+  if (!Buffer.isBuffer(buf) || !buf.length) throw httpError(400, 'No llegó ninguna imagen');
+  if (buf.length > MAX_COVER) throw httpError(413, `La imagen pesa demasiado (máximo ${MAX_COVER / 1048576} MB)`);
+  const ext = sniffImage(buf);
+  if (!ext) throw httpError(400, 'Formato no admitido: usa JPG, PNG, WebP o GIF');
+  fs.mkdirSync(COVER_DIR, { recursive: true });
+  const tmp = coverPath(id, ext) + '.tmp';
+  fs.writeFileSync(tmp, buf, { mode: 0o600 });
+  removeCoverFile(s);
+  fs.renameSync(tmp, coverPath(id, ext));
+  s.coverFile = ext;
+  s.coverAt = Date.now();
+  s.updatedAt = now();
+  save();
+  return view(s);
+}
+
+// Ruta del archivo de la portada subida (o null) para servirlo.
+function coverFileOf(uid, id) {
+  const s = ownSeries(uid, id);
+  return s.coverFile && COVER_TYPES.includes(s.coverFile) ? coverPath(id, s.coverFile) : null;
+}
+
 function deleteSeries(uid, id) {
-  ownSeries(uid, id);
+  removeCoverFile(ownSeries(uid, id));
   delete db.series[id];
   db.events = db.events.filter((e) => e.seriesId !== id);
   save();
@@ -307,7 +357,7 @@ function eventsOf(uid, limit = 200) {
     const s = db.series[e.seriesId];
     if (!s) continue;
     const l = s.links.find((x) => x.id === e.linkId);
-    out.push({ ...e, title: s.title, cover: s.cover, read: s.read, siteName: l ? db.sites[l.siteId]?.name : '?' });
+    out.push({ ...e, title: s.title, cover: coverOf(s), read: s.read, siteName: l ? db.sites[l.siteId]?.name : '?' });
     if (out.length >= limit) break;
   }
   return out;
@@ -385,7 +435,7 @@ function assign(uid, body) {
 }
 
 function deleteUserData(uid) {
-  for (const [id, s] of Object.entries(db.series)) if (s.uid === uid) delete db.series[id];
+  for (const [id, s] of Object.entries(db.series)) if (s.uid === uid) { removeCoverFile(s); delete db.series[id]; }
   for (const [id, s] of Object.entries(db.sites)) if (s.uid === uid) delete db.sites[id];
   db.events = db.events.filter((e) => e.uid !== uid);
   save();
@@ -394,7 +444,7 @@ function deleteUserData(uid) {
 const countOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).length;
 
 module.exports = {
-  STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, addLink, updateLink, removeLink, checkSeries, preview,
+  STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, addLink, updateLink, removeLink, checkSeries, preview,
   listSites, updateSite, deleteSite, testSite, diagnoseUrl, ruleFor, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
   deleteUserData, countOf, ownSeries, view,
 };

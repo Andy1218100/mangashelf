@@ -74,6 +74,19 @@ function readBody(req) {
   });
 }
 
+function readRaw(req, max) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > max) { reject(httpError(413, `La imagen pesa demasiado (máximo ${max / 1048576} MB)`)); req.destroy(); } else chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
 function sendFile(res, file, cacheSecs = 0) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(res, 404, { error: 'No encontrado' });
@@ -232,6 +245,17 @@ async function handler(req, res) {
     const token = auth.parseCookies(req.headers.cookie)[auth.COOKIE] || null;
     const session = auth.sessionFromToken(token);
     if (url.pathname.startsWith('/api/')) {
+      // Portada subida a mano: el cuerpo es la imagen en bruto, no JSON.
+      const cm = url.pathname.match(/^\/api\/series\/([^/]+)\/cover$/);
+      if (cm && ['GET', 'PUT'].includes(req.method)) {
+        checkCsrf(req);
+        if (!session) return send(res, 401, { error: 'Inicia sesión' });
+        let id;
+        try { id = decodeURIComponent(cm[1]); } catch { return send(res, 400, { error: 'Ruta no válida' }); }
+        if (req.method === 'PUT') return send(res, 200, shelf.setCoverFile(session.user.id, id, await readRaw(req, shelf.MAX_COVER)));
+        const file = shelf.coverFileOf(session.user.id, id);
+        return file ? sendFile(res, file, 86400) : send(res, 404, { error: 'Esta serie no tiene portada subida' });
+      }
       const m = match(req.method, url.pathname);
       if (!m) return send(res, 404, { error: 'Ruta no encontrada' });
       if (m.role === 'ext') {

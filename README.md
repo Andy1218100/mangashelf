@@ -36,6 +36,7 @@ Abre <http://localhost:4580>. La primera vez la web te pide crear el **administr
 1. **Añadir:** pega la URL de la página de la serie en la web donde la lees. El servidor la lee una vez y saca el título, la portada y el último capítulo. Puedes añadirla como serie nueva o como «otra web» de una serie que ya tienes.
 2. **Biblioteca:** cada serie muestra por dónde vas, el último capítulo en cada web y cuántos te faltan. Botones − / + para mover tu capítulo y «Leer» para abrir la web más adelantada.
 3. **Novedades:** lista de capítulos nuevos detectados, por día.
+   **Portada a mano:** en la ficha de la serie, «Cambiar portada» permite subir una imagen (JPG, PNG, WebP o GIF, hasta 2 MB; se reduce sola antes de subir), pegar la dirección de otra imagen o quitarla. La imagen subida se guarda en `DATA_DIR/covers` y tiene prioridad sobre la que detecta la web; sirve cuando una web bloquea las imágenes.
 4. **Sitios:** se crean solos al añadir enlaces. En cada web eliges cómo detectar el último capítulo:
    - **Automático:** busca enlaces del tipo «Capítulo 100» o direcciones con `/capitulo-100` y toma el mayor. Si la página también enlaza capítulos de otras series, solo cuentan los que comparten la ruta o el identificador de la serie.
    - **Expresión:** tu propia expresión regular sobre el HTML (el grupo 1 es el número), con botón para probarla.
