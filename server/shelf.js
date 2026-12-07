@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { db, save } = require('./db');
 const { fetchPage, normalizeUrl } = require('./fetchpage');
 const { detect, compileUserRegex, diagnose } = require('./detect');
+const connectors = require('./connectors');
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const now = () => new Date().toISOString();
@@ -64,11 +65,19 @@ function deleteSite(uid, id) {
   delete db.sites[id];
   save();
 }
+// Lee título, portada y último capítulo de una URL. Si la web tiene conector (datos JSON propios) se usa ese,
+// salvo que el usuario haya puesto su propia expresión en el sitio; si no, se analiza el HTML.
+async function inspect(url, site) {
+  const c = site?.check === 'regex' ? null : connectors.find(url);
+  if (c) return { ...(await c.fetch(url)), url, connector: c.name };
+  const page = await fetchPage(url);
+  return detect(page.html, page.url.href, site);
+}
+
 async function testSite(uid, id, url, override) {
   const s = { ...ownSite(uid, id), ...(override || {}) };
   if (s.check === 'regex') compileUserRegex(s.pattern);
-  const page = await fetchPage(url);
-  return detect(page.html, page.url.href, s);
+  return inspect(url, s);
 }
 
 // Regla de detección del sitio de una URL (la extensión la aplica en tu navegador).
@@ -90,6 +99,21 @@ async function diagnoseUrl(uid, url, override = {}) {
   if (override.pattern !== undefined) site.pattern = override.pattern;
   if (site.check === 'regex') compileUserRegex(site.pattern);
   const t0 = Date.now();
+  const conn = site.check === 'regex' ? null : connectors.find(u);
+  if (conn) {
+    try {
+      const d = await conn.fetch(u);
+      const ok = d.latest !== null;
+      return {
+        url: u, verdict: ok ? 'ok' : 'empty', ms: Date.now() - t0, siteName: saved?.name || host, siteId: saved?.id || null,
+        hints: [ok ? `Conector de ${conn.name}: lee los datos de la serie directamente, sin analizar el HTML. Último capítulo ${d.latest}.`
+          : `El conector de ${conn.name} no encontró capítulos en esta serie.`],
+        suggestions: [], candidates: [], title: d.title, result: { latest: d.latest, latestUrl: d.latestUrl, mode: 'connector' },
+      };
+    } catch (e) {
+      return { url: u, verdict: 'unreachable', hints: [`Conector de ${conn.name}: ${e.message}`], suggestions: [], candidates: [], ms: Date.now() - t0 };
+    }
+  }
   let page;
   try { page = await fetchPage(u, { raw: true }); } catch (e) {
     return { url: u, verdict: 'unreachable', hints: [e.message, 'El servidor no llega a esa web. Comprueba desde el servidor: curl -sI ' + u], suggestions: [], candidates: [], ms: Date.now() - t0 };
@@ -210,8 +234,7 @@ function setLatest(s, l, latest, latestUrl, via) {
 async function checkLink(s, l) {
   const site = db.sites[l.siteId];
   try {
-    const page = await fetchPage(l.url);
-    const d = detect(page.html, page.url.href, site);
+    const d = await inspect(l.url, site);
     setLatest(s, l, d.latest, d.latestUrl, 'server');
     if (!s.cover && d.cover) s.cover = d.cover;
   } catch (e) {
@@ -234,8 +257,7 @@ async function preview(uid, url) {
   const existing = matchUrl(uid, u);
   const out = { url: u, host, siteName: site?.name || host, existing: existing ? { id: existing.s.id, title: existing.s.title } : null };
   try {
-    const page = await fetchPage(u);
-    return { ...out, ...detect(page.html, page.url.href, site), error: null };
+    return { ...out, ...(await inspect(u, site)), error: null };
   } catch (e) {
     return { ...out, title: '', cover: null, latest: null, latestUrl: null, error: e.message };
   }

@@ -562,7 +562,7 @@ function diagModal(url) {
 }
 
 // ---------- Sitios ----------
-const CHECK = { auto: 'Automático', regex: 'Expresión', off: 'No comprobar' };
+const CHECK = { auto: 'Automático', regex: 'Expresión', off: 'No comprobar', connector: 'Conector' };
 
 async function sites() {
   view.innerHTML = `<div class="loading">Cargando…</div>`;
