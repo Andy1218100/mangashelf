@@ -1,7 +1,7 @@
 # MangaShelf
 
 Servidor de lectura de manga y manhwa que instalas tú mismo, inspirado en Suwayomi: **varias fuentes**, **usuarios con roles** y un **tracker de actualizaciones**.
-No tiene dependencias: solo necesita Node.js 20 o superior.
+No tiene dependencias: solo necesita Node.js 18 o superior.
 
 ## Arrancar
 
@@ -22,7 +22,7 @@ Abre <http://localhost:4580>. La primera vez la web te pide crear el **administr
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `PORT` | `4580` | Puerto |
-| `HOST` | `127.0.0.1` | Interfaz donde escucha (`0.0.0.0` = toda la red) |
+| `HOST` | `127.0.0.1` (`npm start`) · `0.0.0.0` (instalador Linux) | Interfaz donde escucha (`0.0.0.0` = toda la red local) |
 | `DATA_DIR` | `./data` | Base de datos, descargas, caché y biblioteca local |
 | `HTTPS_CERT` / `HTTPS_KEY` | — | Rutas a un certificado y su clave para servir HTTPS directamente |
 | `TRUST_PROXY` | — | Pon `1` **solo** si hay delante un proxy inverso (Cloudflare Tunnel, Caddy, nginx) |

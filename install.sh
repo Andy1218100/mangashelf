@@ -3,7 +3,7 @@
 #
 #   sudo ./install.sh                     instala o actualiza (conserva datos y configuración)
 #   sudo ./install.sh --port 8080         cambia el puerto
-#   sudo ./install.sh --host 0.0.0.0      escucha en toda la red (úsalo con Tailscale o HTTPS)
+#   sudo ./install.sh --host 127.0.0.1    solo este equipo (por defecto: 0.0.0.0, toda la red local)
 #   sudo ./install.sh --trust-proxy       detrás de un proxy inverso (Cloudflare Tunnel, Caddy, nginx)
 #   sudo ./install.sh --nodesource        instala Node.js 22 desde NodeSource si el de tu distro es antiguo (Debian/Ubuntu)
 #   sudo ./install.sh --code              muestra el código de instalación del primer administrador
@@ -178,8 +178,8 @@ if [ ! -f "$ENV_FILE" ]; then
   cat > "$ENV_FILE" <<EOF
 # Configuración de MangaShelf. Tras cambiarla: sudo systemctl restart $APP
 PORT=4580
-# 127.0.0.1 = solo este equipo (recomendado con proxy o túnel). 0.0.0.0 = toda la red.
-HOST=127.0.0.1
+# 0.0.0.0 = toda la red local (por defecto). 127.0.0.1 = solo este equipo (recomendado con proxy o túnel).
+HOST=0.0.0.0
 DATA_DIR=$DATA_DIR
 # 1 solo si hay un proxy inverso delante (Cloudflare Tunnel, Caddy, nginx).
 TRUST_PROXY=0
@@ -279,4 +279,8 @@ if [ "$HOST_NOW" = "127.0.0.1" ]; then
   echo
   echo "   Solo es accesible desde este equipo. Para usarlo desde fuera, mira la sección"
   echo "   «Acceso remoto» de INSTALL.md (Tailscale, Cloudflare Tunnel o proxy con HTTPS)."
+elif [ "$HOST_NOW" = "0.0.0.0" ]; then
+  echo
+  echo "   Accesible desde tu red local por HTTP (sin cifrar). NO abras este puerto en el router:"
+  echo "   para usarlo desde fuera de casa mira «Acceso remoto» en INSTALL.md (Tailscale recomendado)."
 fi

@@ -92,7 +92,7 @@ Opciones:
 | Opción | Efecto |
 |---|---|
 | `--port 8080` | Cambia el puerto (por defecto 4580) |
-| `--host 0.0.0.0` | Escucha en toda la red (por defecto solo `127.0.0.1`) |
+| `--host 127.0.0.1` | Solo este equipo (por defecto `0.0.0.0`: toda la red local) |
 | `--trust-proxy` | Indica que hay un proxy inverso delante |
 | `--nodesource` | Si tu distro trae un Node antiguo, instala Node 22 desde [NodeSource](https://github.com/nodesource/distributions) (solo Debian/Ubuntu) |
 | `--code` | Vuelve a mostrar el código del primer administrador |
@@ -103,7 +103,7 @@ Configuración (`/etc/mangashelf/mangashelf.env`):
 
 ```ini
 PORT=4580
-HOST=127.0.0.1
+HOST=0.0.0.0
 DATA_DIR=/var/lib/mangashelf
 TRUST_PROXY=0
 # HTTPS_CERT=/etc/mangashelf/cert.pem
@@ -124,7 +124,9 @@ El código solo funciona mientras no exista ningún usuario.
 
 ## 5. Acceso remoto
 
-> ⚠️ **No abras el puerto en el router sin HTTPS.** Las contraseñas viajarían sin cifrar.
+> ⚠️ Por defecto el instalador escucha en `0.0.0.0`: accesible desde tu **red local** por HTTP sin cifrar.
+> **No abras el puerto en el router sin HTTPS.** Las contraseñas viajarían sin cifrar por internet.
+> Si solo lo quieres en el propio equipo: `sudo ./install.sh --host 127.0.0.1`.
 
 ### A) Tailscale (recomendado)
 
@@ -232,7 +234,7 @@ Para el acceso remoto, usa Tailscale o Cloudflare Tunnel igual que en Linux, con
 |---|---|
 | El servicio no arranca | Revisa el registro con `journalctl -u mangashelf -n 50` |
 | `EADDRINUSE` | El puerto está ocupado: `sudo ./install.sh --port 4581` |
-| No entra desde otro dispositivo | Por defecto escucha solo en `127.0.0.1`; mira la [sección 5](#5-acceso-remoto). Revisa también el cortafuegos (`sudo ufw allow 4580/tcp` solo dentro de tu red o Tailscale) |
+| No entra desde otro dispositivo | Comprueba con `sudo ss -tlnp \| grep 4580` que escucha en `0.0.0.0` y revisa el cortafuegos: `sudo ufw allow from 192.168.1.0/24 to any port 4580 proto tcp` (cambia el rango por el de tu red) |
 | «Demasiados intentos fallidos» | Espera 15 minutos o reinicia el servicio (el contador está en memoria) |
 | Olvidé la contraseña del único admin | Para el servicio, haz copia de `db.json`, borra su bloque `"users"` y su bloque `"sessions"` dejándolos como `{}`, arranca de nuevo y usa el código de instalación que aparece en el registro. Las bibliotecas de los usuarios borrados quedan huérfanas |
 | La biblioteca local no se ve | La carpeta debe ser legible por el usuario `mangashelf`. Por defecto es `/var/lib/mangashelf/library` |
