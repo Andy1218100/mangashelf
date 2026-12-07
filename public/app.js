@@ -28,13 +28,21 @@ async function api(path, opts = {}) {
 }
 const isAdmin = () => me?.role === 'admin';
 
-function toast(msg, err = false) {
+function toast(msg, err = false, undo = null) {
   const t = $('#toast');
   t.textContent = msg;
   t.className = 'toast' + (err ? ' err' : '');
+  if (undo) {
+    const b = document.createElement('button');
+    b.className = 'btn sm';
+    b.style.marginLeft = '10px';
+    b.textContent = 'Deshacer';
+    b.onclick = async () => { t.hidden = true; try { await undo(); } catch (e) { toast(e.message, true); } };
+    t.append(b);
+  }
   t.hidden = false;
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => (t.hidden = true), err ? 6000 : 3000);
+  toast.timer = setTimeout(() => (t.hidden = true), err ? 6000 : undo ? 8000 : 3000);
 }
 
 const rtf = new Intl.RelativeTimeFormat('es', { numeric: 'auto' });
@@ -52,7 +60,9 @@ const VIA = { server: 'servidor', ext: 'extensión', manual: 'a mano' };
 // Las portadas vienen de webs externas: sin Referer para no delatar desde dónde se piden.
 const coverImg = (src, cls = 'cover') => (src ? `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="${cls}"></div>`);
 const errorBox = (e) => `<div class="error">${esc(e.message || e)}</div>`;
-const extLink = (url, label, cls = 'btn sm') => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+const extLink = (url, label, cls = 'btn sm', attrs = '') => `<a class="${cls}" href="${esc(url)}" target="_blank" rel="noopener noreferrer" ${attrs}>${label}</a>`;
+// «1 solo capítulo nuevo»: vas por detrás del último, pero a no más de un capítulo.
+const oneNew = (behind) => behind > 0 && behind <= 1;
 
 // ---------- Arranque y sesión ----------
 async function boot() {
@@ -229,7 +239,25 @@ async function library(_segs, query) {
     } catch (err) { toast(err.message, true); }
     e.target.disabled = false;
   };
+  // «Leer» en una serie con un solo capítulo nuevo: se abre la web y ese capítulo queda como leído (con «Deshacer»).
+  const markLatest = async (item, url) => {
+    const prev = { read: item.read, readUrl: item.readUrl };
+    try {
+      Object.assign(item, await api(`/series/${enc(item.id)}`, { method: 'PUT', body: { read: item.best.latest, readUrl: url } }));
+      draw();
+      toast(`«${item.title}»: capítulo ${fmtCh(item.read)} marcado como leído`, false, async () => {
+        Object.assign(item, await api(`/series/${enc(item.id)}`, { method: 'PUT', body: prev }));
+        draw();
+      });
+    } catch (err) { toast(err.message, true); }
+  };
   $('#list').addEventListener('click', async (e) => {
+    const g = e.target.closest('[data-go]');
+    if (g) {
+      const item = items.find((i) => i.id === g.closest('[data-id]').dataset.id);
+      if (item?.best && oneNew(item.behind)) markLatest(item, g.href);
+      return; // el enlace se abre solo en otra pestaña
+    }
     const b = e.target.closest('[data-step]');
     if (!b) return;
     const item = items.find((i) => i.id === b.closest('[data-id]').dataset.id);
@@ -276,7 +304,7 @@ function cardHtml(i) {
     <div class="pc-actions">
       <button class="btn" data-step="-1" title="Un capítulo menos" aria-label="Un capítulo menos">−</button>
       <button class="btn" data-step="1" title="Un capítulo más" aria-label="Un capítulo más">+</button>
-      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn primary pc-go') : '<span></span>'}
+      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn primary pc-go', 'data-go') : '<span></span>'}
     </div>
   </div>`;
 }
@@ -303,7 +331,7 @@ function rowHtml(i) {
     </div>
     <div class="actions">
       ${i.behind > 0 ? `<span class="badge">+${i.behind}</span>` : i.behind === 0 ? '<span class="badge ok">Al día</span>' : ''}
-      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn sm primary') : ''}
+      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn sm primary', 'data-go') : ''}
     </div>
   </div>`;
 }
@@ -403,7 +431,7 @@ async function series([id]) {
                   ${l.changedAt ? ` · subió ${esc(ago(l.changedAt))}` : ''}</div>
                 ${l.error ? `<div class="sub err">${esc(l.error)}</div>` : ''}
               </div>
-              ${l.latestUrl ? extLink(l.latestUrl, `Cap. ${fmtCh(l.latest)}`) : ''}
+              ${l.latestUrl ? extLink(l.latestUrl, `Cap. ${fmtCh(l.latest)}`, 'btn sm', s.best?.linkId === l.id && oneNew(s.behind) ? 'data-mark' : '') : ''}
               ${extLink(l.url, 'Abrir')}
               <button class="btn sm" data-a="check" ${l.check === 'off' ? 'disabled title="Este sitio está en «No comprobar»: usa la extensión o Editar"' : 'title="Comprobar ahora el último capítulo de esta web"'}>Comprobar</button>
               <button class="btn sm ghost" data-a="diag" title="Ver por qué se detecta o no el último capítulo">Diagnóstico</button>
@@ -486,6 +514,16 @@ async function series([id]) {
       try { await put({ notes: $('#notes').value }); toast('Notas guardadas'); } catch (err) { toast(err.message, true); }
     };
     $('#links').onclick = async (e) => {
+      const m = e.target.closest('[data-mark]');
+      if (m) { // «Cap. N» con un solo capítulo nuevo: se abre y queda como leído
+        const prev = { read: s.read, readUrl: s.readUrl };
+        try {
+          const next = await put({ read: s.best.latest, readUrl: m.href });
+          draw(next);
+          toast(`Capítulo ${fmtCh(next.read)} marcado como leído`, false, async () => draw(await put(prev)));
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
       const b = e.target.closest('[data-a]');
       if (!b) return;
       const l = s.links.find((x) => x.id === b.closest('[data-lid]').dataset.lid);
