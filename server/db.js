@@ -5,55 +5,37 @@ const path = require('path');
 
 const DATA_DIR = path.resolve(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
 const FILE = path.join(DATA_DIR, 'db.json');
+const VERSION = 3;
 
 function defaults() {
   return {
-    version: 2,
+    version: VERSION,
     settings: {
-      // Códigos de idioma de MangaDex: es = España, es-la = Latinoamérica.
-      languages: ['es', 'es-la', 'en'],
-      updateIntervalMin: 120,
-      localPath: path.join(DATA_DIR, 'library'),
-      dataSaver: false,
-      autoDownload: false,
-      sources: [], // instancias configuradas por el admin (komga, opds)
+      checkIntervalMin: 360,     // comprobación automática de los enlaces (0 = nunca)
+      allowPrivateHosts: false,  // permitir comprobar direcciones de la red local
     },
-    users: {},     // id -> { id, username, role, hash, salt, prefs, disabled, createdAt }
-    sessions: {},  // sha256(token) -> { userId, expiresAt, ... }
-    manga: {},     // key -> metadatos de los títulos seguidos por algún usuario
-    chapters: {},  // key -> capítulos (compartidos, sin estado de lectura)
-    libraries: {}, // userId -> { key: { addedAt, lastReadAt } }
-    progress: {},  // userId -> { key: { chapterId: { read, lastPage } } }
-    updates: [],   // capítulos nuevos detectados (globales; se filtran por usuario)
-    tracker: {},   // key -> datos de MangaUpdates
-    downloads: [], // cola de descargas
+    users: {},    // id -> { id, username, role, hash, salt, disabled, createdAt }
+    sessions: {}, // sha256(token) -> { userId, expiresAt, ... }
+    tokens: {},   // sha256(token) -> { id, userId, name, createdAt, lastUsed } (extensión del navegador)
+    sites: {},    // id -> { id, uid, host, name, check: 'auto'|'regex'|'off', pattern }
+    series: {},   // id -> { id, uid, title, cover, status, read, readUrl, readAt, notes, links: [...] }
+    events: [],   // capítulos nuevos detectados: { id, uid, seriesId, linkId, from, to, url, at }
   };
 }
 
-// Convierte la base de datos de la v1 (un solo usuario) a la v2 (multiusuario).
-// La biblioteca antigua queda en "__legacy" y se asigna al primer administrador.
+// v1/v2 eran un lector (MangaDex, Komga, OPDS). La v3 es un rastreador de bibliotecas:
+// se conservan usuarios y sesiones, y el resto se guarda en una copia por si acaso.
 function migrate(saved) {
-  if (saved.version >= 2) return saved;
-  const out = { ...saved, version: 2, manga: {}, libraries: {}, progress: {} };
-  const lib = saved.library || {};
-  if (Object.keys(lib).length) {
-    out.libraries.__legacy = {};
-    out.progress.__legacy = {};
-    for (const [key, item] of Object.entries(lib)) {
-      const { addedAt, lastReadAt, ...meta } = item;
-      out.manga[key] = meta;
-      out.libraries.__legacy[key] = { addedAt, lastReadAt };
-      out.progress.__legacy[key] = {};
-      for (const c of saved.chapters?.[key] || []) {
-        if (c.read || c.lastPage) out.progress.__legacy[key][c.id] = { read: !!c.read, lastPage: c.lastPage || 0 };
-        delete c.read;
-        delete c.lastPage;
-      }
-    }
+  if (saved.version >= VERSION) return saved;
+  const backup = path.join(DATA_DIR, `db.v${saved.version || 1}.backup.json`);
+  if (!fs.existsSync(backup)) fs.writeFileSync(backup, JSON.stringify(saved), { mode: 0o600 });
+  console.log(`Base de datos antigua (v${saved.version || 1}) convertida a v${VERSION}. Copia en ${backup}`);
+  const users = {};
+  for (const [id, u] of Object.entries(saved.users || {})) {
+    const { prefs: _p, ...rest } = u;
+    users[id] = rest;
   }
-  delete out.library;
-  for (const k of ['readerMode', 'readerDirection', 'readerWidth']) delete out.settings?.[k];
-  return out;
+  return { ...defaults(), users, sessions: saved.sessions || {} };
 }
 
 let state;
@@ -64,6 +46,7 @@ function load() {
     try {
       const saved = migrate(JSON.parse(fs.readFileSync(FILE, 'utf8')));
       state = { ...base, ...saved, settings: { ...base.settings, ...(saved.settings || {}) } };
+      for (const k of Object.keys(state)) if (!(k in base)) delete state[k];
     } catch (err) {
       const bad = FILE + '.corrupt-' + Date.now();
       fs.copyFileSync(FILE, bad);
@@ -73,7 +56,6 @@ function load() {
   } else {
     state = base;
   }
-  fs.mkdirSync(state.settings.localPath, { recursive: true });
 }
 
 let timer = null;

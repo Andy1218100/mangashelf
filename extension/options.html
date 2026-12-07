@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>MangaShelf · Opciones</title>
+  <link rel="stylesheet" href="ext.css">
+</head>
+<body class="page">
+  <h1>MangaShelf</h1>
+  <p class="muted">Conecta la extensión con tu servidor. El token se crea en la web, en <b>Mi cuenta → Extensión del navegador</b>.</p>
+  <form id="f">
+    <label>Dirección del servidor <input type="url" id="server" placeholder="http://192.168.1.10:4580" required></label>
+    <label>Token <input type="password" id="token" placeholder="mst_…" required autocomplete="off"></label>
+    <div class="row"><button class="primary">Guardar y probar</button></div>
+  </form>
+  <div id="msg"></div>
+  <h2>Cómo funciona</h2>
+  <ul class="muted">
+    <li>Pulsa el icono en la página de una serie para añadirla o en un capítulo para guardar por dónde vas.</li>
+    <li>En el popup puedes activar el <b>seguimiento automático</b> de cada web: la extensión solo lee las webs que actives.</li>
+    <li>La extensión envía a tu servidor la dirección de la página, el título, la portada y los números de capítulo detectados. Nada más.</li>
+  </ul>
+  <script src="common.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

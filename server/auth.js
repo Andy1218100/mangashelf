@@ -8,7 +8,6 @@ const SESSION_DAYS = 30;
 const USERNAME = /^[a-zA-Z0-9_.-]{3,32}$/;
 const MIN_PASSWORD = 8;
 const ROLES = ['admin', 'user'];
-const DEFAULT_PREFS = { readerMode: 'webtoon', readerDirection: 'ltr', readerWidth: 800 };
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
@@ -34,7 +33,7 @@ function checkPassword(password) {
 const findByName = (username) => Object.values(db.users).find((u) => u.username.toLowerCase() === String(username).toLowerCase());
 const publicUser = (u) => u && ({
   id: u.id, username: u.username, role: u.role, disabled: !!u.disabled, createdAt: u.createdAt,
-  lastLoginAt: u.lastLoginAt || null, prefs: { ...DEFAULT_PREFS, ...(u.prefs || {}) },
+  lastLoginAt: u.lastLoginAt || null,
 });
 const userCount = () => Object.keys(db.users).length;
 const adminCount = () => Object.values(db.users).filter((u) => u.role === 'admin' && !u.disabled).length;
@@ -45,9 +44,7 @@ function createUser({ username, password, role = 'user' }) {
   if (!ROLES.includes(role)) throw httpError(400, 'Rol no válido');
   checkPassword(password);
   const id = crypto.randomUUID();
-  db.users[id] = { id, username, role, ...hashPassword(password), prefs: { ...DEFAULT_PREFS }, createdAt: new Date().toISOString() };
-  db.libraries[id] = {};
-  db.progress[id] = {};
+  db.users[id] = { id, username, role, ...hashPassword(password), createdAt: new Date().toISOString() };
   save();
   return db.users[id];
 }
@@ -83,9 +80,8 @@ function deleteUser(id, actor) {
   if (id === actor.id) throw httpError(400, 'No puedes borrar tu propia cuenta');
   if (u.role === 'admin' && !u.disabled && adminCount() <= 1) throw httpError(400, 'Debe quedar al menos un administrador activo');
   revokeSessions(id);
+  for (const [k, t] of Object.entries(db.tokens)) if (t.userId === id) delete db.tokens[k];
   delete db.users[id];
-  delete db.libraries[id];
-  delete db.progress[id];
   save();
 }
 
@@ -95,25 +91,6 @@ function changeOwnPassword(user, current, next, keepToken) {
   Object.assign(user, hashPassword(next));
   revokeSessions(user.id, keepToken);
   save();
-}
-
-function setPrefs(user, prefs) {
-  const p = { ...DEFAULT_PREFS, ...(user.prefs || {}) };
-  if (prefs.readerMode !== undefined) {
-    if (!['webtoon', 'paged'].includes(prefs.readerMode)) throw httpError(400, 'Modo no válido');
-    p.readerMode = prefs.readerMode;
-  }
-  if (prefs.readerDirection !== undefined) {
-    if (!['ltr', 'rtl'].includes(prefs.readerDirection)) throw httpError(400, 'Dirección no válida');
-    p.readerDirection = prefs.readerDirection;
-  }
-  if (prefs.readerWidth !== undefined) {
-    if (!Number.isInteger(prefs.readerWidth) || prefs.readerWidth < 300 || prefs.readerWidth > 2000) throw httpError(400, 'Ancho no válido');
-    p.readerWidth = prefs.readerWidth;
-  }
-  user.prefs = p;
-  save();
-  return p;
 }
 
 // ---- Configuración inicial ----
@@ -133,13 +110,6 @@ function setup({ token, username, password }) {
     throw httpError(403, 'Código de instalación incorrecto (míralo en la consola del servidor)');
   }
   const admin = createUser({ username, password, role: 'admin' });
-  // Asigna al admin la biblioteca de una instalación anterior de un solo usuario.
-  if (db.libraries.__legacy) {
-    db.libraries[admin.id] = db.libraries.__legacy;
-    db.progress[admin.id] = db.progress.__legacy || {};
-    delete db.libraries.__legacy;
-    delete db.progress.__legacy;
-  }
   setupToken = null;
   save();
   return admin;
@@ -227,6 +197,35 @@ function pruneSessions() {
 }
 setInterval(pruneSessions, 6 * 3600000).unref();
 
+// ---- Tokens para la extensión del navegador ----
+// Se guardan como hash; el valor solo se muestra una vez al crearlo. Solo dan acceso a /api/ext/*.
+function createToken(user, name) {
+  const label = String(name || '').trim().slice(0, 60) || 'Extensión';
+  if (Object.values(db.tokens).filter((t) => t.userId === user.id).length >= 20) throw httpError(400, 'Máximo 20 tokens por usuario');
+  const raw = 'mst_' + crypto.randomBytes(24).toString('base64url');
+  const rec = { id: crypto.randomUUID(), userId: user.id, name: label, createdAt: new Date().toISOString(), lastUsed: null };
+  db.tokens[sha(raw)] = rec;
+  save();
+  return { ...rec, token: raw };
+}
+const listTokens = (user) => Object.values(db.tokens).filter((t) => t.userId === user.id)
+  .map(({ id, name, createdAt, lastUsed }) => ({ id, name, createdAt, lastUsed }));
+function revokeToken(user, id) {
+  const k = Object.keys(db.tokens).find((h) => db.tokens[h].id === id && db.tokens[h].userId === user.id);
+  if (!k) throw httpError(404, 'Token no encontrado');
+  delete db.tokens[k];
+  save();
+}
+function userFromApiToken(raw) {
+  if (!raw || !raw.startsWith('mst_')) return null;
+  const t = db.tokens[sha(raw)];
+  const user = t && db.users[t.userId];
+  if (!user || user.disabled) return null;
+  const now = Date.now();
+  if (!t.lastUsed || now - Date.parse(t.lastUsed) > 3600000) { t.lastUsed = new Date(now).toISOString(); save(); }
+  return user;
+}
+
 function parseCookies(header) {
   const out = {};
   for (const part of String(header || '').split(';')) {
@@ -244,6 +243,7 @@ function cookieHeader(token, secure) {
 }
 
 module.exports = {
-  COOKIE, httpError, publicUser, userCount, createUser, updateUser, deleteUser, changeOwnPassword, setPrefs,
+  COOKIE, httpError, publicUser, userCount, createUser, updateUser, deleteUser, changeOwnPassword,
+  createToken, listTokens, revokeToken, userFromApiToken,
   getSetupToken, setup, login, logout, sessionFromToken, parseCookies, cookieHeader,
 };

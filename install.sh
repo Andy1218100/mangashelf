@@ -149,7 +149,7 @@ install_node() {
   log "Node.js $(node -v) instalado"
 }
 
-# Sin certificados raíz, Node no puede validar HTTPS (MangaDex, MangaUpdates…): «fetch failed».
+# Sin certificados raíz, Node no puede validar HTTPS de las webs que sigues: «fetch failed».
 ensure_ca() {
   for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
     [ -s "$f" ] && return
@@ -179,8 +179,8 @@ UPDATING=0
 
 log "Copiando la aplicación a $INSTALL_DIR"
 mkdir -p "$INSTALL_DIR"
-rm -rf "$INSTALL_DIR/server" "$INSTALL_DIR/public"
-cp -r "$SRC_DIR/server" "$SRC_DIR/public" "$INSTALL_DIR/"
+rm -rf "$INSTALL_DIR/server" "$INSTALL_DIR/public" "$INSTALL_DIR/extension"
+cp -r "$SRC_DIR/server" "$SRC_DIR/public" "$SRC_DIR/extension" "$INSTALL_DIR/"
 for f in package.json README.md INSTALL.md install.sh; do [ -f "$SRC_DIR/$f" ] && cp "$SRC_DIR/$f" "$INSTALL_DIR/"; done
 chown -R root:root "$INSTALL_DIR"
 chmod -R u=rwX,go=rX "$INSTALL_DIR"
@@ -213,7 +213,7 @@ chmod 640 "$ENV_FILE"
 log "Instalando el servicio systemd"
 cat > "$UNIT_FILE" <<EOF
 [Unit]
-Description=MangaShelf (lector de manga y manhwa)
+Description=MangaShelf (rastreador de bibliotecas de manga y manhwa)
 After=network-online.target
 Wants=network-online.target
 

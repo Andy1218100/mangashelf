@@ -1,6 +1,10 @@
 # MangaShelf
 
-Servidor de lectura de manga y manhwa que instalas tú mismo, inspirado en Suwayomi: **varias fuentes**, **usuarios con roles** y un **tracker de actualizaciones**.
+Rastreador de bibliotecas de manga y manhwa que instalas tú mismo. Reúne en un solo sitio las series que sigues en distintas webs:
+**en qué capítulo vas**, **cuál es el último publicado en cada web** y **cuál va más adelantada**. Para leer, te lleva a la web original.
+
+Ejemplo: vas por el capítulo 55 de una serie en la web A y en la web B ya va por el 100. MangaShelf te muestra «Vas en 55 · último 100 en web B · +45» con un botón que abre la web B.
+
 No tiene dependencias: solo necesita Node.js 18 o superior.
 
 ## Arrancar
@@ -17,117 +21,85 @@ sudo ./install.sh
 npm start
 ```
 
-Abre <http://localhost:4580>. La primera vez la web te pide crear el **administrador** con un **código de instalación** que aparece en la consola. Así nadie más puede adueñarse de una instalación recién expuesta.
+Abre <http://localhost:4580>. La primera vez la web te pide crear el **administrador** con un **código de instalación** que aparece en la consola.
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
 | `PORT` | `4580` | Puerto |
 | `HOST` | `127.0.0.1` (`npm start`) · `0.0.0.0` (instalador Linux) | Interfaz donde escucha (`0.0.0.0` = toda la red local) |
-| `DATA_DIR` | `./data` | Base de datos, descargas, caché y biblioteca local |
+| `DATA_DIR` | `./data` | Base de datos |
 | `HTTPS_CERT` / `HTTPS_KEY` | — | Rutas a un certificado y su clave para servir HTTPS directamente |
 | `TRUST_PROXY` | — | Pon `1` **solo** si hay delante un proxy inverso (Cloudflare Tunnel, Caddy, nginx) |
+
+## Cómo se usa
+
+1. **Añadir:** pega la URL de la página de la serie en la web donde la lees. El servidor la lee una vez y saca el título, la portada y el último capítulo. Puedes añadirla como serie nueva o como «otra web» de una serie que ya tienes.
+2. **Biblioteca:** cada serie muestra por dónde vas, el último capítulo en cada web y cuántos te faltan. Botones − / + para mover tu capítulo y «Leer» para abrir la web más adelantada.
+3. **Novedades:** lista de capítulos nuevos detectados, por día.
+4. **Sitios:** se crean solos al añadir enlaces. En cada web eliges cómo detectar el último capítulo:
+   - **Automático:** busca enlaces del tipo «Capítulo 100» o direcciones con `/capitulo-100` y toma el mayor. Si la página también enlaza capítulos de otras series, solo cuentan los que comparten la ruta o el identificador de la serie.
+   - **Expresión:** tu propia expresión regular sobre el HTML (el grupo 1 es el número), con botón para probarla.
+   - **No comprobar:** la web solo se actualiza con la extensión o a mano.
+5. **Comprobación automática:** el servidor revisa todos los enlaces cada 6 horas (configurable en **Admin → Servidor**), como mucho una petición cada 3 segundos por web. No revisa las series terminadas o abandonadas.
+
+### Extensión del navegador (Chrome, Edge, Brave…)
+
+Muchas webs cargan los capítulos con JavaScript o bloquean las visitas automáticas. Para esas está la extensión:
+
+- En la página de una serie: la añade a tu biblioteca o actualiza su último capítulo.
+- En un capítulo: guarda que vas por ese capítulo. Nunca baja tu progreso si relees uno anterior.
+- **Seguimiento automático por web:** lo activas desde el popup en cada sitio y la extensión registra lo que lees sin que pulses nada. Solo lee las webs que actives, y puedes quitar el permiso cuando quieras.
+
+Instalación: **Mi cuenta → Extensión del navegador** (descarga, `chrome://extensions` → *Cargar descomprimida*, y pegar un token). El token solo da acceso a las rutas de la extensión (`/api/ext/*`), se guarda como hash y se puede revocar.
 
 ## Usuarios y roles
 
 | | Usuario | Administrador |
 |---|---|---|
-| Explorar, leer, biblioteca y progreso propios | ✓ | ✓ |
-| Tracker y vincular con MangaUpdates (sus títulos) | ✓ | ✓ |
-| Cambiar su contraseña y preferencias del lector | ✓ | ✓ |
+| Biblioteca, sitios, progreso y tokens propios | ✓ | ✓ |
+| Cambiar su contraseña | ✓ | ✓ |
 | Crear, desactivar o borrar usuarios y cambiar roles | | ✓ |
-| Configurar fuentes (Komga, OPDS) | | ✓ |
-| Descargas y ajustes del servidor | | ✓ |
+| Intervalo de comprobación y acceso a la red local | | ✓ |
 
-Cada usuario tiene **su propia biblioteca y su propio progreso**. Los datos de cada título (capítulos, tracker) se comparten, así que no se descargan dos veces.
+Cada usuario tiene **su propia biblioteca, sus sitios y su progreso**.
 
 Medidas de seguridad:
 
-- Contraseñas con scrypt y un mínimo de 8 caracteres.
-- Sesión en cookie `HttpOnly` y `SameSite=Lax`, con `Secure` si hay HTTPS; dura 30 días.
+- Contraseñas con scrypt (mínimo 8 caracteres) y sesión en cookie `HttpOnly`, `SameSite=Lax` y `Secure` con HTTPS.
 - Bloqueo tras varios intentos fallidos: 8 por usuario o 20 por IP en 15 minutos.
-- Protección CSRF y cabeceras de seguridad (CSP, `X-Frame-Options`, etc.).
-- Al cambiar la contraseña se cierran las demás sesiones.
-- Siempre queda al menos un administrador activo.
-
-Si actualizas desde la versión de un solo usuario, tu biblioteca y tu progreso pasan al primer administrador que crees.
-
-## Fuentes
-
-| Fuente | Tipo | Notas |
-|---|---|---|
-| **MangaDex** | Integrada | [API pública oficial](https://api.mangadex.org/docs/). Filtros manhwa, manga o manhua. Los capítulos oficiales externos se abren en la web del editor. |
-| **Biblioteca local** | Integrada | Una carpeta por serie en `data/library`, con carpetas de imágenes o `.cbz`/`.zip` por capítulo. |
-| **Komga** | Configurable | API nativa ([referencia](https://komga.org/docs/openapi/komga-api)). Usuario y contraseña, o clave API (Komga 1.20+). |
-| **OPDS** | Configurable | Cualquier catálogo con [OPDS Page Streaming](https://anansi-project.github.io/docs/opds-pse/specs/v1.0): Kavita, Komga, Stump, Codex… En Kavita, copia la URL OPDS de tu perfil (incluye tu clave API). |
-
-Las fuentes configurables se añaden en **Admin → Fuentes**, que tiene un botón para **probar la conexión**. Las credenciales se guardan en el servidor y nunca se envían a los usuarios. En OPDS, los identificadores se guardan relativos al catálogo para que la clave de Kavita no aparezca en el navegador.
-
-Te recomiendo crear en Komga o Kavita una cuenta de solo lectura para MangaShelf, en vez de usar tu cuenta de administrador.
-
-Para añadir otro tipo de fuente, crea `server/sources/<tipo>.js` con la misma interfaz (`browse`, `search`, `getManga`, `getChapters`, `getPages` y, si las imágenes requieren credenciales, `image`) y regístralo en `server/sources/index.js`.
+- Protección CSRF y cabeceras de seguridad (CSP, `X-Frame-Options`…).
+- **Protección SSRF:** el servidor no lee direcciones de tu red local ni de sí mismo (tampoco tras redirecciones o con nombres que apunten a IPs privadas), salvo que un admin lo permita.
+- Las expresiones regulares de los usuarios se ejecutan aisladas y con un límite de 0,5 s, para que una expresión mala no bloquee el servidor.
+- Límite de 4 MB por página leída y 15 s por petición.
 
 ## Usarlo desde fuera de casa
 
-> **Nunca abras el puerto 4580 en el router sin HTTPS.** Las contraseñas y cookies viajarían en claro.
+> **Nunca abras el puerto 4580 en el router sin HTTPS.** Las contraseñas, cookies y tokens viajarían en claro.
 
-### Opción A: Tailscale (recomendada; no expone nada a internet)
+- **Tailscale (recomendado):** red privada entre tus dispositivos, sin exponer nada a internet. Abre `http://<IP de Tailscale>:4580`.
+- **Cloudflare Tunnel:** URL pública con HTTPS. Arranca MangaShelf en local con `TRUST_PROXY=1`.
+- **Caddy o nginx con TLS:** `TRUST_PROXY=1` y `HOST=127.0.0.1`. O sin proxy: `HTTPS_CERT` y `HTTPS_KEY`.
 
-1. Instala Tailscale en el PC del servidor y en tu móvil o portátil ([guía para Windows](https://tailscale.com/docs/install/windows), [otros dispositivos](https://tailscale.com/docs/install)).
-2. Arranca MangaShelf escuchando en la red:
-   ```powershell
-   $env:HOST = "0.0.0.0"; npm start
-   ```
-3. Desde el otro dispositivo, con Tailscale activo, abre `http://<IP de Tailscale del PC>:4580`. La IP aparece en la app de Tailscale.
-
-Con `HOST=0.0.0.0` también es accesible desde tu wifi de casa. Si solo lo quieres por Tailscale, usa `HOST=<IP de Tailscale>`.
-
-### Opción B: Cloudflare Tunnel (URL pública con HTTPS)
-
-Necesitas un dominio gestionado en Cloudflare ([guía oficial](https://developers.cloudflare.com/tunnel/get-started/)).
-
-1. Crea un túnel cuyo servicio sea `http://localhost:4580` y asígnale un nombre de host, por ejemplo `manga.tudominio.com`.
-2. Arranca MangaShelf **solo en local** y confiando en el proxy:
-   ```powershell
-   $env:TRUST_PROXY = "1"; npm start
-   ```
-3. Entra en `https://manga.tudominio.com`.
-
-### Opción C: tu propio proxy (Caddy o nginx) o HTTPS directo
-
-- Con un proxy que termine TLS: `TRUST_PROXY=1` y deja `HOST=127.0.0.1`.
-- Sin proxy: `HTTPS_CERT` y `HTTPS_KEY` apuntando a tu certificado, y `HOST=0.0.0.0`.
-
-`TRUST_PROXY=1` hace que el servidor crea las cabeceras `X-Forwarded-*`. Si lo activas sin un proxy delante, un atacante podría falsear su IP para saltarse el límite de intentos por IP; el límite por usuario seguiría funcionando.
-
-## Funciones
-
-- **Explorar:** busca en todas las fuentes y navega por las carpetas de los catálogos OPDS.
-- **Lector:** modo webtoon o por páginas (izquierda a derecha o derecha a izquierda) y ancho ajustable. Atajos: ← →, espacio, `n` y `p`. Guarda el progreso de cada usuario.
-- **Actualizaciones:** comprobación periódica de capítulos nuevos; cada usuario ve solo los de su biblioteca.
-- **Tracker:** compara tu fuente con MangaUpdates (al día o atrasado) y muestra las editoriales oficiales.
-- **Comparar idiomas** (MangaDex): qué traducción va más adelantada.
-- **Descargas** (admin): para leer sin conexión.
+Más detalle en [INSTALL.md](INSTALL.md#5-acceso-remoto). `TRUST_PROXY=1` hace que el servidor crea las cabeceras `X-Forwarded-*`. Actívalo solo con un proxy delante.
 
 ## Estructura
 
 ```
 server/
-  index.js        servidor HTTP(S), rutas, permisos y CSRF
-  auth.js         usuarios, contraseñas, sesiones y límite de intentos
-  db.js           almacenamiento JSON (data/db.json) y migración
-  library.js      biblioteca y progreso por usuario
-  tracker.js      MangaUpdates y comprobación periódica
-  downloads.js    cola de descargas
-  proxy.js        proxy de imágenes (lista blanca y solo respuestas de imagen)
-  net.js          peticiones salientes con límite de ritmo y reintentos
-  zip.js          lector de CBZ
-  sources/        local, mangadex, komga, opds y el registro de fuentes
+  index.js        servidor HTTP(S), rutas, permisos, CSRF y API de la extensión
+  auth.js         usuarios, contraseñas, sesiones, tokens y límite de intentos
+  db.js           almacenamiento JSON (data/db.json) y migración desde la versión lector
+  shelf.js        series, enlaces, sitios, novedades y comprobación periódica
+  detect.js       detección genérica del último capítulo (automática o con tu expresión)
+  fetchpage.js    lectura de páginas con protección SSRF, límites y espaciado por web
+  zipwrite.js     empaqueta la extensión para descargarla
 public/           interfaz web (sin frameworks)
+extension/        extensión de navegador (Manifest V3)
 ```
 
 ## Límites conocidos
 
-- Las fuentes Komga y OPDS se probaron con servidores simulados que siguen la especificación de Komga 1.30.2 y OPDS-PSE 1.0, no con instalaciones reales de Komga o Kavita.
-- El bloqueo por intentos fallidos también impide entrar 15 minutos al usuario legítimo si alguien prueba contraseñas con su nombre.
-- El campo de idiomas de MangaDex a veces está desactualizado; «Comparar idiomas» muestra lo que hay de verdad.
+- La detección automática es genérica. Si una web usa números que no son capítulos («Temporada 2», años) o no pone «capítulo» en los enlaces, puede fallar: usa una expresión propia o la extensión.
+- Las webs con protección antibots o que cargan los capítulos con JavaScript no se pueden leer desde el servidor; solo con la extensión o a mano.
+- La extensión solo se ha probado como paquete válido de Chrome (Manifest V3) y su detección en una página simulada; no se ha probado el popup ni el seguimiento automático en un navegador real. No funciona en Firefox.
 - No hay recuperación de contraseña por correo: un administrador puede ponerte una nueva.

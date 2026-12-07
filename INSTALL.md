@@ -20,7 +20,7 @@
 
 - Linux con **systemd** (Debian, Ubuntu, Fedora, Arch, openSUSE, Raspberry Pi OS…).
 - **Node.js 18 o superior**. El instalador lo instala si falta. Debian 12 trae Node 18, que es suficiente.
-- Unos 50 MB para la aplicación, más el espacio de las descargas.
+- Unos 10 MB para la aplicación y lo que ocupe tu base de datos (pocos MB).
 - No hay otras dependencias: no se usa `npm install`.
 
 ## 2. Descargar el código (repositorio privado)
@@ -82,7 +82,7 @@ El script:
 1. Instala Node.js si falta, desde los repositorios de tu distribución.
 2. Crea el usuario del sistema `mangashelf`, sin acceso a shell.
 3. Copia la aplicación a `/opt/mangashelf`.
-4. Guarda los datos en `/var/lib/mangashelf`: base de datos, descargas y biblioteca local.
+4. Guarda los datos en `/var/lib/mangashelf` (la base de datos `db.json`).
 5. Crea la configuración en `/etc/mangashelf/mangashelf.env`.
 6. Instala y arranca el servicio `mangashelf.service`. El servicio arranca solo al encender el equipo y está limitado para escribir solo en su carpeta de datos.
 7. Muestra la dirección y el **código para crear el administrador**.
@@ -118,7 +118,9 @@ Tras editarla, aplica los cambios con `sudo systemctl restart mangashelf`.
 2. Escribe el **código de instalación**. Si lo perdiste, ejecuta `sudo ./install.sh --code` o `journalctl -u mangashelf | grep código`.
 3. Elige el usuario y la contraseña del administrador (mínimo 8 caracteres).
 4. Desde **Admin → Usuarios** puedes crear cuentas para otras personas, con rol *Usuario* o *Administrador*.
-5. Desde **Admin → Fuentes** puedes añadir tus servidores Komga o tus catálogos OPDS (Kavita, Stump…).
+5. En **Añadir** pegas la URL de una serie en la web donde la lees. En **Mi cuenta** está la extensión del navegador.
+
+Si actualizas desde la versión lector (v1.x), se conservan usuarios y sesiones; el resto (biblioteca de MangaDex, fuentes Komga/OPDS) se guarda en `/var/lib/mangashelf/db.v2.backup.json` y ya no se usa.
 
 El código solo funciona mientras no exista ningún usuario.
 
@@ -182,7 +184,7 @@ Se conservan los datos, los usuarios y la configuración. Si la base de datos vi
 
 ## 7. Copias de seguridad
 
-Lo importante está en `/var/lib/mangashelf/db.json` (usuarios, bibliotecas, progreso y fuentes) y `/etc/mangashelf/mangashelf.env`.
+Lo importante está en `/var/lib/mangashelf/db.json` (usuarios, series, enlaces, sitios, progreso y tokens de la extensión) y `/etc/mangashelf/mangashelf.env`.
 
 ```bash
 sudo systemctl stop mangashelf
@@ -190,9 +192,7 @@ sudo tar czf mangashelf-backup-$(date +%F).tar.gz /var/lib/mangashelf/db.json /e
 sudo systemctl start mangashelf
 ```
 
-Añade `/var/lib/mangashelf/downloads` y `/var/lib/mangashelf/library` si también quieres guardar los capítulos.
-
-> `db.json` contiene los hashes de las contraseñas y las credenciales de tus fuentes Komga u OPDS. Guarda la copia en un sitio seguro.
+> `db.json` contiene los hashes de las contraseñas y de los tokens. Guarda la copia en un sitio seguro.
 
 ## 8. Desinstalar
 
@@ -237,6 +237,8 @@ Para el acceso remoto, usa Tailscale o Cloudflare Tunnel igual que en Linux, con
 | No entra desde otro dispositivo | Comprueba con `sudo ss -tlnp \| grep 4580` que escucha en `0.0.0.0` y revisa el cortafuegos: `sudo ufw allow from 192.168.1.0/24 to any port 4580 proto tcp` (cambia el rango por el de tu red) |
 | «Demasiados intentos fallidos» | Espera 15 minutos o reinicia el servicio (el contador está en memoria) |
 | Olvidé la contraseña del único admin | Para el servicio, haz copia de `db.json`, borra su bloque `"users"` y su bloque `"sessions"` dejándolos como `{}`, arranca de nuevo y usa el código de instalación que aparece en el registro. Las bibliotecas de los usuarios borrados quedan huérfanas |
-| La biblioteca local no se ve | La carpeta debe ser legible por el usuario `mangashelf`. Por defecto es `/var/lib/mangashelf/library` |
-| `Error de red con api.mangadex.org: fetch failed` | El mensaje indica la causa tras «—». Con `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` faltan los certificados raíz: `sudo apt install ca-certificates && sudo systemctl restart mangashelf`. Con `ENOTFOUND`/`EAI_AGAIN`, revisa el DNS del equipo |
-| `credenciales rechazadas` en una fuente | Revisa el usuario, la contraseña o la clave en **Admin → Fuentes → Editar → Probar conexión** |
+| «bloquea las comprobaciones automáticas (HTTP 403)» | La web no deja que el servidor la lea (protección antibots). En **Sitios** ponla en *No comprobar* y usa la extensión del navegador, que lee la página mientras navegas |
+| «No se encontró ningún número de capítulo» | La web carga los capítulos con JavaScript o usa otro formato. Usa la extensión, o en **Sitios → Editar** define una expresión y pruébala |
+| «No se pudo conectar» / «no respondió» | Tu servidor no llega a esa web (DNS, cortafuegos u operador). Prueba en el servidor: `curl -sI https://dominio-de-la-web` |
+| «apunta a una dirección privada» | Por seguridad no se leen direcciones de tu red local. Un admin puede permitirlo en **Admin → Servidor** |
+| La extensión dice «Token no válido» | Crea otro en **Mi cuenta** y pégalo en las opciones de la extensión. Revisa que la dirección del servidor sea la misma que usas en el navegador |

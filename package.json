@@ -1,7 +1,7 @@
 {
   "name": "mangashelf",
-  "version": "0.1.0",
-  "description": "Servidor autoalojado de lectura de manga/manhwa con fuentes modulares y tracker de actualizaciones",
+  "version": "2.0.0",
+  "description": "Rastreador autoalojado de bibliotecas de manga y manhwa: sigue en qué capítulo vas y el último publicado en cada web",
   "main": "server/index.js",
   "type": "commonjs",
   "scripts": {
