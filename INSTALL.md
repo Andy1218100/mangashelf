@@ -1,0 +1,225 @@
+# Manual de instalación de MangaShelf
+
+## Índice
+
+1. [Requisitos](#1-requisitos)
+2. [Descargar el código (repositorio privado)](#2-descargar-el-código-repositorio-privado)
+3. [Instalación automática en Linux](#3-instalación-automática-en-linux)
+4. [Primer arranque: crear el administrador](#4-primer-arranque-crear-el-administrador)
+5. [Acceso remoto](#5-acceso-remoto)
+6. [Actualizar](#6-actualizar)
+7. [Copias de seguridad](#7-copias-de-seguridad)
+8. [Desinstalar](#8-desinstalar)
+9. [Instalación manual (sin el script)](#9-instalación-manual-sin-el-script)
+10. [Windows](#10-windows)
+11. [Solución de problemas](#11-solución-de-problemas)
+
+---
+
+## 1. Requisitos
+
+- Linux con **systemd** (Debian, Ubuntu, Fedora, Arch, openSUSE, Raspberry Pi OS…).
+- **Node.js 18 o superior**. El instalador lo instala si falta. Debian 12 trae Node 18, que es suficiente.
+- Unos 50 MB para la aplicación, más el espacio de las descargas.
+- No hay otras dependencias: no se usa `npm install`.
+
+## 2. Descargar el código (repositorio privado)
+
+El repositorio es **privado**, así que el servidor necesita permiso para clonarlo. Elige una opción.
+
+**Opción A: GitHub CLI (la más sencilla)**
+
+```bash
+sudo apt install gh        # o el gestor de tu distro
+gh auth login              # sigue las instrucciones (navegador o código)
+gh repo clone Andy1218100/mangashelf
+cd mangashelf
+```
+
+**Opción B: clave SSH de solo lectura (deploy key)**
+
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/mangashelf -N ""
+cat ~/.ssh/mangashelf.pub
+```
+
+Pega esa clave en GitHub → repositorio → *Settings* → *Deploy keys* → *Add deploy key*, sin marcar *Allow write access*. Después:
+
+```bash
+GIT_SSH_COMMAND="ssh -i ~/.ssh/mangashelf" git clone git@github.com:Andy1218100/mangashelf.git
+cd mangashelf
+```
+
+**Opción C: sin git**
+
+Descarga el ZIP desde la web de GitHub (botón *Code* → *Download ZIP*), cópialo al servidor y descomprímelo.
+
+## 3. Instalación automática en Linux
+
+Desde la carpeta del proyecto:
+
+```bash
+chmod +x install.sh
+sudo ./install.sh
+```
+
+El script:
+
+1. Instala Node.js si falta, desde los repositorios de tu distribución.
+2. Crea el usuario del sistema `mangashelf`, sin acceso a shell.
+3. Copia la aplicación a `/opt/mangashelf`.
+4. Guarda los datos en `/var/lib/mangashelf`: base de datos, descargas y biblioteca local.
+5. Crea la configuración en `/etc/mangashelf/mangashelf.env`.
+6. Instala y arranca el servicio `mangashelf.service`. El servicio arranca solo al encender el equipo y está limitado para escribir solo en su carpeta de datos.
+7. Muestra la dirección y el **código para crear el administrador**.
+
+Opciones:
+
+| Opción | Efecto |
+|---|---|
+| `--port 8080` | Cambia el puerto (por defecto 4580) |
+| `--host 0.0.0.0` | Escucha en toda la red (por defecto solo `127.0.0.1`) |
+| `--trust-proxy` | Indica que hay un proxy inverso delante |
+| `--nodesource` | Si tu distro trae un Node antiguo, instala Node 22 desde [NodeSource](https://github.com/nodesource/distributions) (solo Debian/Ubuntu) |
+| `--code` | Vuelve a mostrar el código del primer administrador |
+| `--status` | Estado del servicio |
+| `--uninstall [--purge]` | Desinstala (ver [sección 8](#8-desinstalar)) |
+
+Configuración (`/etc/mangashelf/mangashelf.env`):
+
+```ini
+PORT=4580
+HOST=127.0.0.1
+DATA_DIR=/var/lib/mangashelf
+TRUST_PROXY=0
+# HTTPS_CERT=/etc/mangashelf/cert.pem
+# HTTPS_KEY=/etc/mangashelf/key.pem
+```
+
+Tras editarla, aplica los cambios con `sudo systemctl restart mangashelf`.
+
+## 4. Primer arranque: crear el administrador
+
+1. Abre la dirección que mostró el instalador.
+2. Escribe el **código de instalación**. Si lo perdiste, ejecuta `sudo ./install.sh --code` o `journalctl -u mangashelf | grep código`.
+3. Elige el usuario y la contraseña del administrador (mínimo 8 caracteres).
+4. Desde **Admin → Usuarios** puedes crear cuentas para otras personas, con rol *Usuario* o *Administrador*.
+5. Desde **Admin → Fuentes** puedes añadir tus servidores Komga o tus catálogos OPDS (Kavita, Stump…).
+
+El código solo funciona mientras no exista ningún usuario.
+
+## 5. Acceso remoto
+
+> ⚠️ **No abras el puerto en el router sin HTTPS.** Las contraseñas viajarían sin cifrar.
+
+### A) Tailscale (recomendado)
+
+Crea una red privada entre tus dispositivos sin exponer nada a internet.
+
+```bash
+curl -fsSL https://tailscale.com/install.sh | sh    # instalador oficial de Tailscale
+sudo tailscale up
+sudo ./install.sh --host "$(tailscale ip -4)"     # escucha solo en la IP de Tailscale
+```
+
+Instala Tailscale también en el móvil o el portátil ([guía oficial](https://tailscale.com/docs/install)) y abre `http://<IP de Tailscale>:4580`.
+
+### B) Cloudflare Tunnel (URL pública con HTTPS)
+
+Necesitas un dominio gestionado en Cloudflare ([guía oficial](https://developers.cloudflare.com/tunnel/get-started/)).
+
+1. Instala `cloudflared` y crea un túnel con el servicio `http://localhost:4580` y un nombre de host (por ejemplo `manga.tudominio.com`).
+2. Arranca MangaShelf en local y confiando en el proxy:
+   ```bash
+   sudo ./install.sh --host 127.0.0.1 --trust-proxy
+   ```
+3. Entra en `https://manga.tudominio.com`.
+
+### C) Proxy inverso propio (Caddy)
+
+Caddy obtiene el certificado HTTPS automáticamente. Ejemplo de `/etc/caddy/Caddyfile`:
+
+```
+manga.tudominio.com {
+    reverse_proxy 127.0.0.1:4580
+}
+```
+
+```bash
+sudo ./install.sh --host 127.0.0.1 --trust-proxy
+sudo systemctl reload caddy
+```
+
+Necesitas abrir los puertos 80 y 443 en el router hacia ese equipo.
+
+> `--trust-proxy` hace que el servidor crea las cabeceras `X-Forwarded-*`. Actívalo **solo** si hay un proxy delante. Si no, un atacante podría falsear su IP para esquivar el límite de intentos por IP.
+
+## 6. Actualizar
+
+```bash
+cd mangashelf
+git pull
+sudo ./install.sh
+```
+
+Se conservan los datos, los usuarios y la configuración. Si la base de datos viene de una versión anterior, se migra sola.
+
+## 7. Copias de seguridad
+
+Lo importante está en `/var/lib/mangashelf/db.json` (usuarios, bibliotecas, progreso y fuentes) y `/etc/mangashelf/mangashelf.env`.
+
+```bash
+sudo systemctl stop mangashelf
+sudo tar czf mangashelf-backup-$(date +%F).tar.gz /var/lib/mangashelf/db.json /etc/mangashelf
+sudo systemctl start mangashelf
+```
+
+Añade `/var/lib/mangashelf/downloads` y `/var/lib/mangashelf/library` si también quieres guardar los capítulos.
+
+> `db.json` contiene los hashes de las contraseñas y las credenciales de tus fuentes Komga u OPDS. Guarda la copia en un sitio seguro.
+
+## 8. Desinstalar
+
+```bash
+sudo ./install.sh --uninstall            # quita el servicio y la app, conserva los datos
+sudo ./install.sh --uninstall --purge    # además BORRA datos, configuración y el usuario del sistema
+```
+
+## 9. Instalación manual (sin el script)
+
+```bash
+# 1. Node.js 18+ (comprueba con: node -v)
+# 2. Usuario y carpetas
+sudo useradd --system --home-dir /var/lib/mangashelf --shell /usr/sbin/nologin mangashelf
+sudo mkdir -p /opt/mangashelf /var/lib/mangashelf
+sudo cp -r server public package.json /opt/mangashelf/
+sudo chown mangashelf:mangashelf /var/lib/mangashelf
+
+# 3. Probar a mano
+sudo -u mangashelf env DATA_DIR=/var/lib/mangashelf node /opt/mangashelf/server/index.js
+```
+
+Para dejarlo como servicio, crea `/etc/systemd/system/mangashelf.service` con el contenido que genera `install.sh` (sección `cat > "$UNIT_FILE"`) y ejecuta `sudo systemctl enable --now mangashelf`.
+
+Sin systemd (por ejemplo Alpine con OpenRC) puedes usar el gestor de servicios de tu sistema con el mismo comando y las mismas variables de entorno.
+
+## 10. Windows
+
+```powershell
+cd "ruta\a\mangashelf"
+npm start
+```
+
+Para el acceso remoto, usa Tailscale o Cloudflare Tunnel igual que en Linux, con las variables `$env:HOST` o `$env:TRUST_PROXY`.
+
+## 11. Solución de problemas
+
+| Problema | Solución |
+|---|---|
+| El servicio no arranca | Revisa el registro con `journalctl -u mangashelf -n 50` |
+| `EADDRINUSE` | El puerto está ocupado: `sudo ./install.sh --port 4581` |
+| No entra desde otro dispositivo | Por defecto escucha solo en `127.0.0.1`; mira la [sección 5](#5-acceso-remoto). Revisa también el cortafuegos (`sudo ufw allow 4580/tcp` solo dentro de tu red o Tailscale) |
+| «Demasiados intentos fallidos» | Espera 15 minutos o reinicia el servicio (el contador está en memoria) |
+| Olvidé la contraseña del único admin | Para el servicio, haz copia de `db.json`, borra su bloque `"users"` y su bloque `"sessions"` dejándolos como `{}`, arranca de nuevo y usa el código de instalación que aparece en el registro. Las bibliotecas de los usuarios borrados quedan huérfanas |
+| La biblioteca local no se ve | La carpeta debe ser legible por el usuario `mangashelf`. Por defecto es `/var/lib/mangashelf/library` |
+| `credenciales rechazadas` en una fuente | Revisa el usuario, la contraseña o la clave en **Admin → Fuentes → Editar → Probar conexión** |
