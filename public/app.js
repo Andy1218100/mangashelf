@@ -311,6 +311,7 @@ async function series([id]) {
               </div>
               ${l.latestUrl ? extLink(l.latestUrl, `Cap. ${fmtCh(l.latest)}`) : ''}
               ${extLink(l.url, 'Abrir')}
+              <button class="btn sm ghost" data-a="diag" title="Ver por qué se detecta o no el último capítulo">Diagnóstico</button>
               <button class="btn sm ghost" data-a="set" title="Poner el último capítulo a mano">Editar</button>
               <button class="btn sm ghost danger" data-a="del" title="Quitar este enlace">✕</button>
             </div>`).join('') : '<div class="ch"><span class="muted">Sin enlaces todavía.</span></div>'}
@@ -374,6 +375,7 @@ async function series([id]) {
           if (!confirm(`¿Quitar el enlace de ${l.siteName}?`)) return;
           draw(await api(path, { method: 'DELETE' }));
         }
+        if (b.dataset.a === 'diag') return diagModal(l.url);
         if (b.dataset.a === 'set') {
           const v = prompt(`Último capítulo publicado en ${l.siteName}`, l.latest ?? '');
           if (v === null) return;
@@ -422,6 +424,8 @@ function showPreview(p, all) {
   $('#pv').innerHTML = `
     <div class="box">
       ${p.error ? `<div class="error" style="margin-bottom:12px">No se pudo leer la página: ${esc(p.error)}<br>Puedes añadirla igualmente rellenando los datos.</div>` : ''}
+      ${p.error || p.latest === null ? `<div class="row" style="margin-bottom:12px"><span class="muted small">No se detectó el último capítulo.</span>
+        <button type="button" class="btn sm" id="pdiag">Ver diagnóstico</button></div>` : ''}
       <div class="row" style="align-items:flex-start;flex-wrap:nowrap">
         ${coverImg(p.cover, 'thumb big')}
         <form class="form" id="af" style="flex:1;max-width:none">
@@ -440,6 +444,7 @@ function showPreview(p, all) {
         </form>
       </div>
     </div>`;
+  $('#pdiag') && ($('#pdiag').onclick = () => diagModal(p.url));
   $('#af').onsubmit = async (e) => {
     e.preventDefault();
     const target = $('#atarget').value;
@@ -493,6 +498,69 @@ function groupByDay(list) {
   return [...out];
 }
 
+// ---------- Diagnóstico ----------
+const VERDICT = {
+  ok: ['ok', 'Detección correcta'], blocked: ['bad', 'Protección antibots'], js: ['warn', 'Web con JavaScript'],
+  numbers: ['warn', 'Enlaces solo con números'], unrelated: ['warn', 'Capítulos de otras series'], empty: ['warn', 'Sin capítulos'],
+  error: ['bad', 'Error HTTP'], unreachable: ['bad', 'Sin conexión'],
+};
+
+function diagHtml(d) {
+  const [cls, label] = VERDICT[d.verdict] || ['dim', d.verdict];
+  const row = (k, v) => (v === undefined || v === null || v === '' ? '' : `<tr><td class="muted small">${k}</td><td class="small">${v}</td></tr>`);
+  return `
+    <div class="diag">
+      <div class="row"><span class="badge ${cls}">${esc(label)}</span>${d.result ? `<span>Último detectado: <b>${fmtCh(d.result.latest)}</b> <span class="muted small">(modo ${esc(CHECK[d.result.mode] || d.result.mode)})</span></span>` : ''}</div>
+      <ul class="hints">${(d.hints || []).map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+      ${(d.suggestions || []).map((s, i) => `<div class="box sugg">
+        <div class="small">${esc(s.why)}</div>
+        <div class="row" style="margin-top:6px"><code>${esc(s.pattern)}</code><span class="spacer"></span>
+          <button type="button" class="btn sm" data-sugg="${i}">Usar esta expresión</button></div></div>`).join('')}
+      ${d.status ? `<details><summary class="small">Lo que recibió el servidor</summary><table class="kv">
+        ${row('HTTP', `${d.status} ${esc(d.type || '')}`)}${row('Servidor web', esc(d.server))}
+        ${row('Redirecciones', d.redirects?.length ? d.redirects.map(esc).join('<br>') : '')}
+        ${row('Tamaño', `${Math.round(d.bytes / 1024)} KB en ${d.ms} ms`)}${row('Título', esc(d.title))}
+        ${row('Texto visible', `${d.textLength} caracteres`)}${row('Scripts', d.scripts)}${row('Enlaces', d.links)}
+        ${row('Tecnología', esc((d.markers || []).join(', ')))}
+        ${row('Candidatos', `${d.candidateCount} (${d.related} de esta serie) · ${d.numeric} enlaces solo con número`)}
+        ${row('Datos internos', (d.jsonKeys || []).map((j) => `«${esc(j.key)}» ×${j.count} (máx. ${j.max})`).join(', '))}
+        ${d.regex ? row('Tu expresión', d.regex.error ? esc(d.regex.error) : `${d.regex.matches} coincidencias, máximo ${fmtCh(d.regex.max)}`) : ''}
+      </table>
+      ${d.textSample ? `<div class="muted small sample">${esc(d.textSample)}…</div>` : ''}</details>` : ''}
+      ${d.candidates?.length ? `<details><summary class="small">Candidatos a capítulo (${d.candidateCount})</summary><table class="kv">
+        ${d.candidates.map((c) => `<tr><td class="num"><b>${fmtCh(c.chapter)}</b></td><td class="small">${c.related ? '<span class="badge ok">esta serie</span> ' : ''}${esc(c.text || '')}<br>
+          <span class="muted">${esc(c.url)}</span></td></tr>`).join('')}</table></details>` : ''}
+    </div>`;
+}
+
+// Diagnostica una URL; onUse(pattern) recibe la expresión sugerida que el usuario elija.
+async function runDiagnose(el, url, override, onUse) {
+  el.innerHTML = '<div class="loading">Analizando la página…</div>';
+  try {
+    const d = await api('/diagnose', { body: { url, ...(override || {}) } });
+    el.innerHTML = diagHtml(d);
+    el.onclick = async (e) => {
+      const b = e.target.closest('[data-sugg]');
+      if (!b) return;
+      const pattern = d.suggestions[Number(b.dataset.sugg)].pattern;
+      if (onUse) return onUse(pattern, d);
+      if (!d.siteId) { await navigator.clipboard?.writeText(pattern).catch(() => {}); return toast('Expresión copiada. Añade la serie y pégala en Sitios.'); }
+      try {
+        await api(`/sites/${enc(d.siteId)}`, { method: 'PUT', body: { check: 'regex', pattern } });
+        toast(`Expresión guardada en ${d.siteName}`);
+        runDiagnose(el, url, null, onUse);
+      } catch (err) { toast(err.message, true); }
+    };
+    return d;
+  } catch (err) { el.innerHTML = errorBox(err); return null; }
+}
+
+function diagModal(url) {
+  const el = openModal(`<h2 style="margin-top:0">Diagnóstico</h2><div class="muted small" style="word-break:break-all">${esc(url)}</div>
+    <div id="dg" style="margin-top:12px"></div><div class="row" style="margin-top:12px"><button class="btn ghost" data-close>Cerrar</button></div>`);
+  runDiagnose($('#dg', el), url);
+}
+
 // ---------- Sitios ----------
 const CHECK = { auto: 'Automático', regex: 'Expresión', off: 'No comprobar' };
 
@@ -501,6 +569,12 @@ async function sites() {
   const list = await api('/sites');
   view.innerHTML = `
     <div class="head"><h1>Sitios</h1><span class="muted">se crean solos al añadir enlaces</span></div>
+    <div class="box narrow" style="margin-bottom:18px">
+      <form class="row" id="df"><b>Diagnosticar una página</b>
+        <input type="text" id="durl" placeholder="URL de la serie en esa web" style="flex:1;min-width:220px" required>
+        <button class="btn primary">Analizar</button></form>
+      <div id="dres"></div>
+    </div>
     <p class="muted small narrow">Para cada web eliges cómo se detecta el último capítulo.
       <b>Automático</b> busca enlaces tipo «Capítulo 100» o direcciones con <code>/capitulo-100</code> y toma el mayor.
       <b>Expresión</b> aplica tu expresión regular al HTML; el primer grupo es el número (ej.: <code>Cap[ií]tulo\s+(\d+)</code>).
@@ -512,6 +586,11 @@ async function sites() {
         <td><div class="row" style="flex-wrap:nowrap"><button class="btn sm ghost" data-a="edit">Editar</button>
           <button class="btn sm ghost danger" data-a="del">Borrar</button></div></td></tr>`).join('')}</tbody></table>`
     : '<div class="empty">Aún no hay sitios. Aparecen al añadir tu primera serie.</div>'}`;
+  $('#df').onsubmit = (e) => {
+    e.preventDefault();
+    $('#dres').style.marginTop = '12px';
+    runDiagnose($('#dres'), $('#durl').value.trim());
+  };
   const tbody = view.querySelector('tbody');
   if (!tbody) return;
   tbody.addEventListener('click', async (e) => {
@@ -534,7 +613,7 @@ function siteModal(s) {
       <label id="spat">Expresión (el grupo 1 es el número) <input type="text" id="spattern" value="${esc(s.pattern)}" placeholder="Cap[ií]tulo\\s+(\\d+)"></label>
       <label>Probar con una URL de este sitio <input type="text" id="surl" placeholder="https://${esc(s.host)}/…"></label>
       <div id="sres"></div>
-      <div class="row"><button class="btn primary">Guardar</button><button type="button" class="btn" id="stest">Probar</button>
+      <div class="row"><button class="btn primary">Guardar</button><button type="button" class="btn" id="stest">Probar</button><button type="button" class="btn" id="sdiag">Diagnóstico</button>
         <button type="button" class="btn ghost" data-close>Cancelar</button></div>
     </form>`);
   $('#scheck', el).value = s.check;
@@ -550,6 +629,16 @@ function siteModal(s) {
         ${r.latestUrl ? `<br><span class="small muted">${esc(r.latestUrl)}</span>` : ''}</div>`;
     } catch (err) { $('#sres', el).innerHTML = errorBox(err); }
     e.target.disabled = false;
+  };
+  $('#sdiag', el).onclick = () => {
+    const url = $('#surl', el).value.trim();
+    if (!url) return toast('Escribe una URL de este sitio para analizarla', true);
+    runDiagnose($('#sres', el), url, { check: $('#scheck', el).value, pattern: $('#spattern', el).value }, (pattern) => {
+      $('#scheck', el).value = 'regex';
+      $('#spattern', el).value = pattern;
+      sync();
+      toast('Expresión puesta en el formulario: pulsa Probar y luego Guardar');
+    });
   };
   $('#sf', el).onsubmit = async (e) => {
     e.preventDefault();

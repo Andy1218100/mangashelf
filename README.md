@@ -40,6 +40,7 @@ Abre <http://localhost:4580>. La primera vez la web te pide crear el **administr
    - **Automático:** busca enlaces del tipo «Capítulo 100» o direcciones con `/capitulo-100` y toma el mayor. Si la página también enlaza capítulos de otras series, solo cuentan los que comparten la ruta o el identificador de la serie.
    - **Expresión:** tu propia expresión regular sobre el HTML (el grupo 1 es el número), con botón para probarla.
    - **No comprobar:** la web solo se actualiza con la extensión o a mano.
+   - **Diagnóstico:** en **Sitios**, en la ficha de cada enlace y al añadir una serie sin capítulos detectados. Muestra qué recibió el servidor (código HTTP, tamaño, texto, tecnología de la web, candidatos a capítulo) y explica el motivo: protección antibots, web que carga con JavaScript, enlaces que solo llevan un número, capítulos de otras series o web inalcanzable. Cuando puede, propone una expresión (a partir de los enlaces o de los datos internos de la página) que aplicas con un clic.
 5. **Comprobación automática:** el servidor revisa todos los enlaces cada 6 horas (configurable en **Admin → Servidor**), como mucho una petición cada 3 segundos por web. No revisa las series terminadas o abandonadas.
 
 ### Extensión del navegador (Chrome, Edge, Brave…)
@@ -48,6 +49,8 @@ Muchas webs cargan los capítulos con JavaScript o bloquean las visitas automát
 
 - En la página de una serie: la añade a tu biblioteca o actualiza su último capítulo.
 - En un capítulo: guarda que vas por ese capítulo. Nunca baja tu progreso si relees uno anterior.
+- **Diagnóstico de la página abierta:** igual que el del servidor, pero con la página ya cargada en tu navegador. Detecta también listas de capítulos sin enlaces (botones) y propone una expresión para copiar.
+- Si en **Sitios** pusiste una expresión para esa web, la extensión la aplica a la página ya cargada.
 - **Seguimiento automático por web:** lo activas desde el popup en cada sitio y la extensión registra lo que lees sin que pulses nada. Solo lee las webs que actives, y puedes quitar el permiso cuando quieras.
 
 Instalación: **Mi cuenta → Extensión del navegador** (descarga, `chrome://extensions` → *Cargar descomprimida*, y pegar un token). El token solo da acceso a las rutas de la extensión (`/api/ext/*`), se guarda como hash y se puede revocar.

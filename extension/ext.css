@@ -18,3 +18,8 @@ button.primary { background: #e8590c; border-color: #e8590c; color: #fff; }
 header { padding-bottom: 8px; border-bottom: 1px solid #2e3237; }
 footer { margin-top: 12px; padding-top: 8px; border-top: 1px solid #2e3237; }
 [hidden] { display: none !important; }
+footer { display: flex; flex-direction: column; gap: 6px; }
+.hints { padding-left: 18px; margin: 6px 0; display: flex; flex-direction: column; gap: 4px; }
+.sugg { border: 1px solid #e8590c; border-radius: 7px; padding: 8px; margin: 8px 0; }
+code { word-break: break-all; background: #111214; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
+details { margin: 8px 0; } ol { padding-left: 20px; }

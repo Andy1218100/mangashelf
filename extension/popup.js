@@ -7,6 +7,7 @@ const fail = (e) => { app.innerHTML = `<p class="err">${esc(e.message || e)}</p>
 
 let tab;
 let page;
+let rule = null;
 
 async function main() {
   const { server, token } = await getConfig();
@@ -24,8 +25,10 @@ async function main() {
     return;
   }
   setupAuto();
+  rule = await apiCall(`/rule?url=${encodeURIComponent(tab.url)}`).catch(() => null);
+  $('#diag').onclick = (e) => { e.preventDefault(); showDiag(); };
   try {
-    [{ result: page }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: detectPage });
+    [{ result: page }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: detectPage, args: [rule, false] });
   } catch (e) { return fail(`No se puede leer esta página: ${e.message}`); }
   const { matched } = await apiCall(`/match?url=${encodeURIComponent(page.url)}`);
   if (matched) showMatched(matched);
@@ -103,6 +106,35 @@ async function showUnmatched() {
       $('#msg').textContent = 'Guardado.';
     } catch (err) { fail(err); }
   });
+}
+
+// Diagnóstico de la página tal como la ve tu navegador (ya cargada, con JavaScript).
+async function showDiag() {
+  let d;
+  try {
+    [{ result: d }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: detectPage, args: [rule, true] });
+  } catch (e) { return fail(`No se puede leer esta página: ${e.message}`); }
+  const hints = [];
+  if (d.kind === 'chapter') hints.push(`Es un capítulo: el ${fmt(d.chapter)} (sacado de la URL o del título).`);
+  if (d.latest !== null) hints.push(`Último capítulo: ${fmt(d.latest)}, detectado por ${d.method}.`);
+  else hints.push('No se encontró ningún número de capítulo en la página.');
+  if (d.candidateCount && !d.related) hints.push('Los capítulos enlazados no comparten la ruta de esta serie: pueden ser de otras series. Abre la página de la serie, no la portada.');
+  if (!d.candidateCount && d.looseCount) hints.push(`Hay ${d.looseCount} textos de capítulo sin enlace (botones o listas con JavaScript); se usa el mayor.`);
+  if (!d.candidateCount && d.numeric) hints.push(`Hay ${d.numeric} enlaces que solo tienen un número.`);
+  if (d.iframes && d.latest === null) hints.push(`La página tiene ${d.iframes} iframes: la lista podría estar dentro de uno y no se puede leer.`);
+  if (d.regex) hints.push(d.regex.error ? `Tu expresión falla: ${d.regex.error}` : `Tu expresión del sitio: ${d.regex.matches} coincidencias, máximo ${fmt(d.regex.max)}.`);
+  app.innerHTML = `
+    <h3>Diagnóstico</h3>
+    <ul class="hints">${hints.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>
+    ${d.suggestion ? `<div class="sugg"><div class="small">Expresión propuesta (${d.suggestion.count} enlaces, máximo ${d.suggestion.max}). Pégala en Sitios → Editar → Expresión:</div>
+      <code>${esc(d.suggestion.pattern)}</code> <button id="cp">Copiar</button></div>` : ''}
+    <details><summary class="small">Datos (${d.links} enlaces · ${d.textLength} caracteres${d.markers.length ? ' · ' + esc(d.markers.join(', ')) : ''})</summary>
+      <ol class="small">${d.candidates.map((c) => `<li><b>${fmt(c.v)}</b>${c.related ? ' ✓' : ''} ${esc(c.text)}</li>`).join('') || '<li>Sin enlaces de capítulo</li>'}</ol>
+      ${d.loose.length ? `<div class="small muted">Sin enlace: ${d.loose.map((l) => esc(l.text)).join(' · ')}</div>` : ''}
+    </details>
+    <button id="back">Volver</button>`;
+  $('#cp') && ($('#cp').onclick = () => navigator.clipboard.writeText(d.suggestion.pattern).then(() => { $('#cp').textContent = 'Copiada'; }));
+  $('#back').onclick = () => location.reload();
 }
 
 async function setupAuto() {

@@ -73,25 +73,40 @@ function pickRelated(cands, baseUrl) {
   return rel.length ? rel : cands;
 }
 
-function detectAuto(html, baseUrl) {
+// Recorre los enlaces: candidatos a capítulo y enlaces cuyo texto es solo un número.
+function scanAnchors(html, baseUrl) {
   const cands = [];
+  const numeric = [];
   const re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
   let m;
-  let n = 0;
-  while ((m = re.exec(html)) && n++ < 20000) {
+  let links = 0;
+  while ((m = re.exec(html)) && links++ < 20000) {
     const href = m[1].match(/href\s*=\s*["']([^"']+)["']/i)?.[1];
     if (!href || /^(#|javascript:|mailto:)/i.test(href)) continue;
     const url = absUrl(href, baseUrl);
     if (!url) continue;
-    const num = chapterFrom(stripTags(m[2]).slice(0, 200), url);
-    if (num !== null) cands.push({ chapter: num, url });
+    const text = stripTags(m[2]).slice(0, 200);
+    const num = chapterFrom(text, url);
+    if (num !== null) cands.push({ chapter: num, url, text: text.slice(0, 80) });
+    else if (/^#?\s*\d{1,5}([.,]\d{1,2})?$/.test(text)) numeric.push({ chapter: toNum(text.replace('#', '').trim()), url, text });
   }
-  if (cands.length) return pickRelated(cands, baseUrl).reduce((b, c) => (c.chapter > b.chapter ? c : b));
-  // Sin enlaces reconocibles: mayor «Capítulo N» del texto visible.
-  const text = stripTags(html);
+  return { cands, numeric, links };
+}
+
+function textMax(html) {
   const all = new RegExp(TEXT_RE.source, 'gi');
+  const text = stripTags(html);
+  let m;
   let max = null;
   while ((m = all.exec(text))) { const v = toNum(m[1]); if (v !== null && (max === null || v > max)) max = v; }
+  return max;
+}
+
+function detectAuto(html, baseUrl) {
+  const { cands } = scanAnchors(html, baseUrl);
+  if (cands.length) return pickRelated(cands, baseUrl).reduce((b, c) => (c.chapter > b.chapter ? c : b));
+  // Sin enlaces reconocibles: mayor «Capítulo N» del texto visible.
+  const max = textMax(html);
   return max === null ? null : { chapter: max, url: null };
 }
 
@@ -103,25 +118,28 @@ function compileUserRegex(pattern) {
 }
 
 // La expresión la escribe el usuario: se ejecuta en un contexto aislado con límite de tiempo
-// para que una expresión catastrófica no bloquee el servidor.
-function detectRegex(html, pattern) {
-  const ctx = vm.createContext({ html, pattern, out: null });
+// para que una expresión catastrófica no bloquee el servidor. Devuelve los valores encontrados.
+function regexValues(html, pattern) {
+  const ctx = vm.createContext({ html, pattern, out: [] });
   try {
     vm.runInContext(`
-      const re = new RegExp(pattern, 'gi'); let m, max = null, n = 0;
+      const re = new RegExp(pattern, 'gi'); let m, n = 0;
       while ((m = re.exec(html)) && n++ < 5000) {
         if (m[0] === '') { re.lastIndex++; continue; }
         const s = m[1] !== undefined ? m[1] : (m[0].match(/\\d+(?:[.,]\\d+)?/) || [])[0];
         const v = Number(String(s).replace(',', '.'));
-        if (Number.isFinite(v) && (max === null || v > max)) max = v;
-      }
-      out = max;`, ctx, { timeout: 500 });
+        if (Number.isFinite(v)) out.push(v);
+      }`, ctx, { timeout: 500 });
   } catch (e) {
     if (/timed out/i.test(e.message)) throw Object.assign(new Error('La expresión tarda demasiado; simplifícala'), { status: 400 });
     throw e;
   }
-  const v = ctx.out === null ? null : toNum(ctx.out);
-  return v === null ? null : { chapter: v, url: null };
+  return Array.from(ctx.out).map(toNum).filter((v) => v !== null);
+}
+
+function detectRegex(html, pattern) {
+  const vals = regexValues(html, pattern);
+  return vals.length ? { chapter: Math.max(...vals), url: null } : null;
 }
 
 function detect(html, baseUrl, site) {
@@ -130,4 +148,99 @@ function detect(html, baseUrl, site) {
   return { ...info, latest: found?.chapter ?? null, latestUrl: found?.url ?? null };
 }
 
-module.exports = { detect, chapterFrom, compileUserRegex, pageInfo };
+// ---------- Diagnóstico ----------
+const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const BLOCK_RE = /cf-chl|challenge-platform|cf-browser-verification|Just a moment\.\.\.|Attention Required!|ddos-guard|__cf_chl|g-recaptcha|h-captcha|cf-turnstile/i;
+const JS_MARKERS = [
+  ['__NEXT_DATA__', 'Next.js'], ['__NUXT__', 'Nuxt'], ['ng-version', 'Angular'], ['data-reactroot', 'React'],
+  ['id="root"', 'React/Vite'], ['id="app"', 'Vue/SPA'], ['id="__next"', 'Next.js'], ['astro-island', 'Astro'], ['data-sveltekit', 'SvelteKit'],
+];
+const JSON_KEY_RE = /"(chapter_?number|chapterNumber|chapter_?num|chapter|capitulo|numero|episode_?number|episodeNumber|number|num)"\s*:\s*"?(\d{1,5}(?:\.\d{1,2})?)"?/gi;
+
+// Propone una expresión a partir de los enlaces que solo llevan un número (ej.: /leer/serie/55).
+function suggestFromNumeric(numeric) {
+  const shapes = {};
+  for (const c of numeric) {
+    let path;
+    try { path = new URL(c.url).pathname; } catch { continue; }
+    const m = path.match(/^(.*?)(\d{1,5}(?:[.-]\d{1,2})?)(\/?)$/);
+    if (!m) continue;
+    (shapes[m[1]] ||= []).push(c.chapter);
+  }
+  const best = Object.entries(shapes).sort((a, b) => b[1].length - a[1].length)[0];
+  return best && best[1].length >= 3 ? { pattern: `${escRe(best[0])}(\\d+(?:\\.\\d+)?)`, count: best[1].length, max: Math.max(...best[1]) } : null;
+}
+
+function diagnose(page, baseUrl, site, ms) {
+  const html = page.html || '';
+  const info = pageInfo(html, baseUrl);
+  const { cands, numeric, links } = scanAnchors(html, baseUrl);
+  const { path, slug } = seriesKey(baseUrl);
+  const isRel = (u) => { const k = seriesKey(u).path; return (path.length > 1 && k.startsWith(path + '/')) || (slug && k.includes(slug)); };
+  const candidates = cands.map((c) => ({ ...c, related: !!isRel(c.url) })).sort((a, b) => b.chapter - a.chapter);
+  const related = candidates.filter((c) => c.related).length;
+  const text = stripTags(html);
+  const scripts = (html.match(/<script\b/gi) || []).length;
+  const markers = JS_MARKERS.filter(([k]) => html.includes(k)).map(([, v]) => v).filter((v, i, a) => a.indexOf(v) === i);
+  const blocked = [403, 429, 503].includes(page.status) || (BLOCK_RE.test(html) && text.length < 3000);
+  const jsonKeys = {};
+  let m;
+  JSON_KEY_RE.lastIndex = 0;
+  while ((m = JSON_KEY_RE.exec(html))) {
+    const k = m[1];
+    const v = toNum(m[2]);
+    if (v === null) continue;
+    const e = (jsonKeys[k] ||= { key: k, count: 0, max: 0 });
+    e.count++;
+    if (v > e.max) e.max = v;
+  }
+  const jsonList = Object.values(jsonKeys).filter((e) => e.count >= 2).sort((a, b) => b.count - a.count).slice(0, 5);
+  let regex = null;
+  if (site?.check === 'regex' && site.pattern) {
+    try { const vals = regexValues(html, site.pattern); regex = { pattern: site.pattern, matches: vals.length, max: vals.length ? Math.max(...vals) : null, sample: vals.slice(0, 10) }; }
+    catch (e) { regex = { pattern: site.pattern, error: e.message }; }
+  }
+  const result = detect(html, baseUrl, site);
+
+  const hints = [];
+  const suggestions = [];
+  let verdict = 'ok';
+  if (page.status >= 400 && !blocked) { verdict = 'error'; hints.push(`La web respondió HTTP ${page.status}. Comprueba que la URL abre en tu navegador.`); }
+  if (blocked) {
+    verdict = 'blocked';
+    hints.push('La web muestra una protección antibots (Cloudflare o parecida) en lugar de su contenido. El servidor no puede pasarla: pon este sitio en «No comprobar» y usa la extensión del navegador.');
+  } else if (!cands.length && !numeric.length && (text.length < 1500 || markers.length)) {
+    verdict = 'js';
+    hints.push(`La página llega casi vacía (${text.length} caracteres de texto, ${scripts} scripts${markers.length ? `, ${markers.join(', ')}` : ''}): los capítulos se cargan con JavaScript en tu navegador. Usa la extensión, que lee la página ya cargada.`);
+  }
+  if (jsonList.length && !cands.length) {
+    const j = jsonList[0];
+    suggestions.push({ pattern: `"${escRe(j.key)}"\\s*:\\s*"?(\\d+(?:\\.\\d+)?)`, why: `El HTML trae datos internos con «${j.key}» ${j.count} veces (máximo ${j.max}). Puede que sea el número de capítulo; pruébalo.` });
+  }
+  if (!cands.length && numeric.length) {
+    const sug = suggestFromNumeric(numeric);
+    if (verdict === 'ok') verdict = 'numbers';
+    hints.push(`Hay ${numeric.length} enlaces cuyo texto es solo un número (sin «capítulo»), por eso el modo automático no los ve.`);
+    if (sug) suggestions.unshift({ pattern: sug.pattern, why: `Coincide con ${sug.count} enlaces de la página; el mayor es ${sug.max}.` });
+  }
+  if (cands.length && !related && verdict === 'ok') {
+    verdict = 'unrelated';
+    hints.push('Se encontraron capítulos, pero ninguno comparte la ruta o el identificador de esta serie: pueden ser de otras series (barra lateral, portada). Revisa que la URL sea la página de la serie, no la portada de la web.');
+  }
+  if (verdict === 'ok' && result.latest === null && !blocked) {
+    verdict = 'empty';
+    hints.push('No se encontró ningún número de capítulo. Mira los candidatos y el texto, o prueba la extensión.');
+  }
+  if (verdict === 'ok') hints.push(`Detección correcta: último capítulo ${result.latest}${related ? ` (${related} enlaces de esta serie)` : ''}.`);
+  if (regex && !regex.error && !regex.matches) hints.push('Tu expresión no coincide con nada en el HTML que recibe el servidor.');
+
+  return {
+    url: baseUrl, redirects: page.redirects || [], status: page.status, type: page.type, server: page.server, bytes: Buffer.byteLength(html), ms,
+    title: info.title, textLength: text.length, scripts, links, markers, blocked, verdict, hints, suggestions,
+    candidates: candidates.slice(0, 15), candidateCount: candidates.length, related, numeric: numeric.length, jsonKeys: jsonList, regex,
+    result: { latest: result.latest, latestUrl: result.latestUrl, mode: site?.check || 'auto' },
+    textSample: text.slice(0, 400),
+  };
+}
+
+module.exports = { detect, chapterFrom, compileUserRegex, pageInfo, diagnose };

@@ -4,7 +4,7 @@
 const crypto = require('crypto');
 const { db, save } = require('./db');
 const { fetchPage, normalizeUrl } = require('./fetchpage');
-const { detect, compileUserRegex } = require('./detect');
+const { detect, compileUserRegex, diagnose } = require('./detect');
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const now = () => new Date().toISOString();
@@ -47,13 +47,14 @@ function listSites(uid) {
 }
 function updateSite(uid, id, body) {
   const s = ownSite(uid, id);
+  // Se valida todo antes de tocar nada, para no dejar el sitio a medias si algo falla.
+  const check = body.check !== undefined ? body.check : s.check;
+  if (!['auto', 'regex', 'off'].includes(check)) throw httpError(400, 'Modo de comprobación no válido');
+  const pattern = body.pattern !== undefined ? (body.pattern ? compileUserRegex(body.pattern) : '') : s.pattern;
+  if (check === 'regex' && !pattern) throw httpError(400, 'El modo «expresión» necesita una expresión');
   if (body.name !== undefined) s.name = cleanTitle(body.name) || s.host;
-  if (body.check !== undefined) {
-    if (!['auto', 'regex', 'off'].includes(body.check)) throw httpError(400, 'Modo de comprobación no válido');
-    s.check = body.check;
-  }
-  if (body.pattern !== undefined) s.pattern = body.pattern ? compileUserRegex(body.pattern) : '';
-  if (s.check === 'regex' && !s.pattern) throw httpError(400, 'El modo «expresión» necesita una expresión');
+  s.check = check;
+  s.pattern = pattern;
   save();
   return s;
 }
@@ -68,6 +69,32 @@ async function testSite(uid, id, url, override) {
   if (s.check === 'regex') compileUserRegex(s.pattern);
   const page = await fetchPage(url);
   return detect(page.html, page.url.href, s);
+}
+
+// Regla de detección del sitio de una URL (la extensión la aplica en tu navegador).
+function ruleFor(uid, url) {
+  let host;
+  try { host = hostOf(url); } catch { return { check: 'auto', pattern: '' }; }
+  const s = Object.values(db.sites).find((x) => x.uid === uid && x.host === host);
+  return { check: s?.check || 'auto', pattern: s?.check === 'regex' ? s.pattern : '' };
+}
+
+// Diagnóstico de una URL: qué recibe el servidor y por qué detecta (o no) el último capítulo.
+// check/pattern permiten probar una regla antes de guardarla.
+async function diagnoseUrl(uid, url, override = {}) {
+  const u = normalizeUrl(url).href;
+  const host = hostOf(u);
+  const saved = Object.values(db.sites).find((s) => s.uid === uid && s.host === host);
+  const site = { check: 'auto', pattern: '', ...(saved || {}) };
+  if (override.check) site.check = override.check;
+  if (override.pattern !== undefined) site.pattern = override.pattern;
+  if (site.check === 'regex') compileUserRegex(site.pattern);
+  const t0 = Date.now();
+  let page;
+  try { page = await fetchPage(u, { raw: true }); } catch (e) {
+    return { url: u, verdict: 'unreachable', hints: [e.message, 'El servidor no llega a esa web. Comprueba desde el servidor: curl -sI ' + u], suggestions: [], candidates: [], ms: Date.now() - t0 };
+  }
+  return { ...diagnose(page, page.url.href, site, Date.now() - t0), siteName: saved?.name || host, siteId: saved?.id || null };
 }
 
 // ---------- Series ----------
@@ -346,6 +373,6 @@ const countOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).l
 
 module.exports = {
   STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, addLink, updateLink, removeLink, checkSeries, preview,
-  listSites, updateSite, deleteSite, testSite, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
+  listSites, updateSite, deleteSite, testSite, diagnoseUrl, ruleFor, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
   deleteUserData, countOf, ownSeries, view,
 };

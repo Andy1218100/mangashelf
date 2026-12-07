@@ -58,7 +58,8 @@ function normalizeUrl(input) {
   return u;
 }
 
-function once(u) {
+// raw = true (diagnóstico): devuelve también las respuestas de error con su código y su cuerpo.
+function once(u, raw = false) {
   return new Promise((resolve, reject) => {
     const mod = u.protocol === 'https:' ? https : http;
     const req = mod.get(u, {
@@ -73,13 +74,15 @@ function once(u) {
         res.resume();
         return resolve({ redirect: new URL(res.headers.location, u) });
       }
-      if (res.statusCode === 403 || res.statusCode === 503 || res.statusCode === 429) {
+      const type = String(res.headers['content-type'] || '');
+      const meta = { status: res.statusCode, type: type.split(';')[0], server: String(res.headers.server || '').slice(0, 60) };
+      if (raw && type && !/html|xml|text|json/.test(type)) { res.resume(); return resolve({ html: '', url: u, ...meta }); }
+      if (!raw && (res.statusCode === 403 || res.statusCode === 503 || res.statusCode === 429)) {
         res.resume();
         return reject(httpError(502, `${u.hostname} bloquea las comprobaciones automáticas (HTTP ${res.statusCode}). Usa la extensión del navegador para este sitio.`));
       }
-      if (res.statusCode >= 400) { res.resume(); return reject(httpError(502, `${u.hostname} respondió HTTP ${res.statusCode}`)); }
-      const type = String(res.headers['content-type'] || '');
-      if (type && !/html|xml|text/.test(type)) { res.resume(); return reject(httpError(502, `No es una página web (${type.split(';')[0]})`)); }
+      if (!raw && res.statusCode >= 400) { res.resume(); return reject(httpError(502, `${u.hostname} respondió HTTP ${res.statusCode}`)); }
+      if (!raw && type && !/html|xml|text/.test(type)) { res.resume(); return reject(httpError(502, `No es una página web (${type.split(';')[0]})`)); }
       const enc = String(res.headers['content-encoding'] || '').toLowerCase();
       const stream = enc === 'gzip' ? res.pipe(zlib.createGunzip()) : enc === 'deflate' ? res.pipe(zlib.createInflate())
         : enc === 'br' ? res.pipe(zlib.createBrotliDecompress()) : res;
@@ -89,7 +92,7 @@ function once(u) {
         size += c.length;
         if (size > MAX_BYTES) { req.destroy(); reject(httpError(502, 'La página es demasiado grande')); } else chunks.push(c);
       });
-      stream.on('end', () => resolve({ html: Buffer.concat(chunks).toString('utf8'), url: u }));
+      stream.on('end', () => resolve({ html: Buffer.concat(chunks).toString('utf8'), url: u, ...meta }));
       stream.on('error', (e) => reject(httpError(502, `Error leyendo ${u.hostname}: ${e.message}`)));
     });
     req.on('timeout', () => req.destroy(httpError(504, `${u.hostname} no respondió en ${TIMEOUT / 1000} s`)));
@@ -105,14 +108,16 @@ function checkLiteral(u) {
   }
 }
 
-async function fetchPage(input) {
+async function fetchPage(input, { raw = false } = {}) {
   let u = normalizeUrl(input);
+  const redirects = [];
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
     checkLiteral(u);
     await throttle(u.hostname);
-    const r = await once(u);
-    if (!r.redirect) return r;
+    const r = await once(u, raw);
+    if (!r.redirect) return { ...r, redirects };
     u = normalizeUrl(r.redirect.href);
+    redirects.push(u.href);
   }
   throw httpError(502, 'Demasiadas redirecciones');
 }

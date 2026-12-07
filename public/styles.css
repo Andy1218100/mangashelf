@@ -135,6 +135,15 @@ textarea { font: inherit; color: inherit; background: var(--panel); border: 1px 
 code { font-size: 12.5px; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
 .tab .small { opacity: .75; margin-left: 4px; }
 .stat div span { display: block; }
+.diag { display: flex; flex-direction: column; gap: 10px; }
+.diag .hints { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.diag details { background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
+.diag summary { cursor: pointer; }
+.diag .sugg { border-color: var(--accent); }
+.diag code { word-break: break-all; }
+table.kv { margin-top: 8px; }
+table.kv td { padding: 6px 8px; word-break: break-all; }
+.sample { margin-top: 8px; white-space: pre-wrap; }
 
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 50; background: #2a2e33; border: 1px solid var(--line); padding: 10px 16px; border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
 .toast.err { border-color: var(--bad); }

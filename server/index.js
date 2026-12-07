@@ -163,6 +163,8 @@ on('GET', '/api/check/status', 'user', () => shelf.status);
 on('GET', '/api/sites', 'user', ({ user }) => shelf.listSites(user.id));
 on('PUT', '/api/sites/:id', 'user', ({ user, params, body }) => shelf.updateSite(user.id, params.id, body));
 on('DELETE', '/api/sites/:id', 'user', ({ user, params }) => { shelf.deleteSite(user.id, params.id); return { ok: true }; });
+on('POST', '/api/diagnose', 'user', ({ user, body }) =>
+  shelf.diagnoseUrl(user.id, need(body.url, 'url'), { check: body.check, pattern: body.pattern }));
 on('POST', '/api/sites/:id/test', 'user', ({ user, params, body }) =>
   shelf.testSite(user.id, params.id, need(body.url, 'url'), { check: body.check, pattern: body.pattern }));
 
@@ -173,6 +175,7 @@ on('GET', '/api/ext/match', 'ext', ({ user, query }) => {
   const m = shelf.matchUrl(user.id, need(query.get('url'), 'url'));
   return { matched: m ? shelf.view(m.s) : null };
 });
+on('GET', '/api/ext/rule', 'ext', ({ user, query }) => shelf.ruleFor(user.id, need(query.get('url'), 'url')));
 on('GET', '/api/ext/series', 'ext', ({ user }) => shelf.seriesOf(user.id)
   .map((s) => ({ id: s.id, title: s.title, hosts: s.links.map((l) => l.host) }))
   .sort((a, b) => a.title.localeCompare(b.title)));

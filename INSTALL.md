@@ -238,7 +238,7 @@ Para el acceso remoto, usa Tailscale o Cloudflare Tunnel igual que en Linux, con
 | «Demasiados intentos fallidos» | Espera 15 minutos o reinicia el servicio (el contador está en memoria) |
 | Olvidé la contraseña del único admin | Para el servicio, haz copia de `db.json`, borra su bloque `"users"` y su bloque `"sessions"` dejándolos como `{}`, arranca de nuevo y usa el código de instalación que aparece en el registro. Las bibliotecas de los usuarios borrados quedan huérfanas |
 | «bloquea las comprobaciones automáticas (HTTP 403)» | La web no deja que el servidor la lea (protección antibots). En **Sitios** ponla en *No comprobar* y usa la extensión del navegador, que lee la página mientras navegas |
-| «No se encontró ningún número de capítulo» | La web carga los capítulos con JavaScript o usa otro formato. Usa la extensión, o en **Sitios → Editar** define una expresión y pruébala |
+| «No se encontró ningún número de capítulo» | Usa **Sitios → Diagnosticar una página** (o el botón *Diagnóstico* del enlace): te dice si es antibots, JavaScript o formato distinto, y propone una expresión si puede. En la extensión, *Diagnóstico de esta página* hace lo mismo con la página ya cargada |
 | «No se pudo conectar» / «no respondió» | Tu servidor no llega a esa web (DNS, cortafuegos u operador). Prueba en el servidor: `curl -sI https://dominio-de-la-web` |
 | «apunta a una dirección privada» | Por seguridad no se leen direcciones de tu red local. Un admin puede permitirlo en **Admin → Servidor** |
 | La extensión dice «Token no válido» | Crea otro en **Mi cuenta** y pégalo en las opciones de la extensión. Revisa que la dirección del servidor sea la misma que usas en el navegador |

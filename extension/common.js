@@ -2,9 +2,10 @@
 // Código compartido por el service worker, el popup y las opciones.
 
 // Se inyecta en la página con chrome.scripting.executeScript: debe ser autosuficiente.
-// Detección genérica (sin reglas por sitio): número de capítulo en la URL o el título,
-// y el mayor capítulo enlazado en la página de la serie.
-function detectPage() {
+// Detección genérica: número de capítulo en la URL o el título, y el mayor capítulo enlazado
+// en la página de la serie. rule = regla del sitio en tu servidor ({ check, pattern }).
+// diag = true devuelve además un diagnóstico de la página ya cargada.
+function detectPage(rule, diag) {
   const WORD = '(?:cap[ií]tulo|capitulo|chapter|chap|cap|ch|episodio|episode|ep)';
   const TEXT_RE = new RegExp(`(?:^|[^a-z])${WORD}\\.?\\s*[-#:nº°]*\\s*(\\d{1,5}(?:[.,]\\d{1,2})?)`, 'i');
   const HREF_RE = new RegExp(`(?:^|[/_.-])${WORD}[-_/]?(\\d{1,5}(?:[.-]\\d{1,2})?)(?=$|[/?#_.-])`, 'i');
@@ -17,6 +18,7 @@ function detectPage() {
   };
   const fromText = (t) => { const m = String(t || '').match(TEXT_RE); return m ? toNum(m[1]) : null; };
   const meta = (p) => document.querySelector(`meta[property="${p}"],meta[name="${p}"]`)?.content?.trim() || '';
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim();
 
   let chapter = fromHref(location.href);
   if (chapter === null) {
@@ -32,26 +34,87 @@ function detectPage() {
   const pathOf = (h) => { try { return decodeURIComponent(new URL(h, location.href).pathname).toLowerCase().replace(/\/+$/, ''); } catch { return ''; } };
   const here = pathOf(location.href);
   const slug = here.split('/').filter((x) => x.length >= 4 && !GENERIC.has(x) && !/^\d+$/.test(x)).sort((a, b) => b.length - a.length)[0] || null;
+  const isRel = (h) => { const p = pathOf(h); return (here.length > 1 && p.startsWith(here + '/')) || (slug && p.includes(slug)); };
   const cands = [];
-  let n = 0;
+  const numeric = [];
+  let links = 0;
   for (const a of document.querySelectorAll('a[href]')) {
-    if (n++ > 20000) break;
+    if (links++ > 20000) break;
     const href = a.href;
     if (!/^https?:/.test(href)) continue;
-    const v = fromText((a.textContent || '').slice(0, 200)) ?? fromHref(href);
-    if (v !== null) cands.push({ v, href });
+    const text = clean(a.textContent).slice(0, 200);
+    const v = fromText(text) ?? fromHref(href);
+    if (v !== null) cands.push({ v, href, text: text.slice(0, 80) });
+    else if (/^#?\s*\d{1,5}([.,]\d{1,2})?$/.test(text)) numeric.push({ v: toNum(text.replace('#', '').trim()), href, text });
   }
-  const rel = cands.filter((c) => { const p = pathOf(c.href); return (here.length > 1 && p.startsWith(here + '/')) || (slug && p.includes(slug)); });
-  const best = (rel.length ? rel : cands).reduce((b, c) => (!b || c.v > b.v ? c : b), null);
-  const latest = best ? best.v : null;
-  const latestUrl = best ? best.href : null;
+  const rel = cands.filter((c) => isRel(c.href));
+  let best = (rel.length ? rel : cands).reduce((b, c) => (!b || c.v > b.v ? c : b), null);
+  let method = best ? (rel.length ? 'enlaces de esta serie' : 'enlaces') : null;
 
-  const title = meta('og:title') || document.querySelector('h1')?.textContent?.trim() || document.title;
+  // Listas de capítulos sin enlaces (botones o elementos con clic, típico de webs con JavaScript).
+  const loose = [];
+  if (!best || diag) {
+    let k = 0;
+    for (const el of document.querySelectorAll('li,button,[role=button],[onclick],div,span,p,td')) {
+      if (k++ > 8000) break;
+      if (el.closest('a') || el.children.length > 3) continue;
+      const t = clean(el.textContent);
+      if (!t || t.length > 80) continue;
+      const v = fromText(t);
+      if (v !== null) loose.push({ v, text: t, tag: el.tagName.toLowerCase() });
+    }
+    if (!best && loose.length) {
+      const m = loose.reduce((b, c) => (!b || c.v > b.v ? c : b), null);
+      best = { v: m.v, href: null };
+      method = 'texto sin enlace';
+    }
+  }
+
+  // Regla del sitio con expresión: se aplica al HTML ya cargado por tu navegador.
+  let regex = null;
+  if (rule?.check === 'regex' && rule.pattern) {
+    try {
+      const re = new RegExp(rule.pattern, 'gi');
+      const html = document.documentElement.outerHTML;
+      const vals = [];
+      let m;
+      let n = 0;
+      while ((m = re.exec(html)) && n++ < 5000) {
+        if (m[0] === '') { re.lastIndex++; continue; }
+        const v = toNum(m[1] !== undefined ? m[1] : (m[0].match(/\d+(?:[.,]\d+)?/) || [])[0]);
+        if (v !== null) vals.push(v);
+      }
+      regex = { matches: vals.length, max: vals.length ? Math.max(...vals) : null };
+      if (vals.length) { best = { v: regex.max, href: null }; method = 'tu expresión'; }
+    } catch (e) { regex = { error: e.message }; }
+  }
+
+  const title = meta('og:title') || clean(document.querySelector('h1')?.textContent) || document.title;
   let cover = meta('og:image') || meta('twitter:image') || null;
   try { cover = cover ? new URL(cover, location.href).href : null; } catch { cover = null; }
+  const out = {
+    url: location.href, kind: chapter !== null ? 'chapter' : 'series', chapter, latest: best ? best.v : null, latestUrl: best?.href || null,
+    title: clean(title).slice(0, 200), cover,
+  };
+  if (!diag) return out;
+
+  // Propuesta de expresión para enlaces que solo llevan un número (ej.: /leer/serie/55).
+  const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const shapes = {};
+  for (const c of numeric) {
+    const m = pathOf(c.href).match(/^(.*?)(\d{1,5}(?:[.-]\d{1,2})?)$/);
+    if (m) (shapes[m[1]] ||= []).push(c.v);
+  }
+  const shape = Object.entries(shapes).sort((a, b) => b[1].length - a[1].length)[0];
+  const suggestion = shape && shape[1].length >= 3 ? { pattern: `${escRe(shape[0])}(\\d+(?:\\.\\d+)?)`, count: shape[1].length, max: Math.max(...shape[1]) } : null;
+  const markers = [['script#__NEXT_DATA__', 'Next.js'], ['#__nuxt', 'Nuxt'], ['[ng-version]', 'Angular'], ['#root', 'React/SPA'], ['#app', 'Vue/SPA']]
+    .filter(([sel]) => document.querySelector(sel)).map(([, n]) => n);
   return {
-    url: location.href, kind: chapter !== null ? 'chapter' : 'series', chapter, latest, latestUrl,
-    title: String(title || '').replace(/\s+/g, ' ').trim().slice(0, 200), cover,
+    ...out, method, links, regex, suggestion, markers,
+    candidates: cands.map((c) => ({ ...c, related: isRel(c.href) })).sort((a, b) => b.v - a.v).slice(0, 12),
+    candidateCount: cands.length, related: rel.length, numeric: numeric.length,
+    loose: loose.sort((a, b) => b.v - a.v).slice(0, 8), looseCount: loose.length,
+    iframes: document.querySelectorAll('iframe').length, textLength: clean(document.body?.innerText).length,
   };
 }
 

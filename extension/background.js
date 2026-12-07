@@ -17,7 +17,8 @@ async function track(tabId, url) {
   try {
     // Margen para las webs que pintan los capítulos con JavaScript.
     await new Promise((r) => setTimeout(r, 1500));
-    const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: detectPage });
+    const rule = await apiCall(`/rule?url=${encodeURIComponent(url)}`).catch(() => null);
+    const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: detectPage, args: [rule, false] });
     if (!result) return;
     const res = await apiCall('/report', result);
     if (res.matched && res.changed?.length) {
