@@ -149,7 +149,23 @@ install_node() {
   log "Node.js $(node -v) instalado"
 }
 
+# Sin certificados raíz, Node no puede validar HTTPS (MangaDex, MangaUpdates…): «fetch failed».
+ensure_ca() {
+  for f in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt /etc/ssl/ca-bundle.pem /etc/ssl/cert.pem; do
+    [ -s "$f" ] && return
+  done
+  log "Instalando los certificados raíz (ca-certificates)"
+  if   command -v apt-get >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq ca-certificates
+  elif command -v dnf     >/dev/null 2>&1; then dnf install -y -q ca-certificates
+  elif command -v yum     >/dev/null 2>&1; then yum install -y -q ca-certificates
+  elif command -v pacman  >/dev/null 2>&1; then pacman -Sy --noconfirm --needed ca-certificates
+  elif command -v zypper  >/dev/null 2>&1; then zypper --non-interactive install ca-certificates
+  else echo "   Aviso: instala el paquete ca-certificates o las conexiones HTTPS fallarán." >&2
+  fi
+}
+
 install_node
+ensure_ca
 NODE_BIN="$(command -v node)"
 
 if ! id "$APP" >/dev/null 2>&1; then

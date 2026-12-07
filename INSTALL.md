@@ -238,4 +238,5 @@ Para el acceso remoto, usa Tailscale o Cloudflare Tunnel igual que en Linux, con
 | «Demasiados intentos fallidos» | Espera 15 minutos o reinicia el servicio (el contador está en memoria) |
 | Olvidé la contraseña del único admin | Para el servicio, haz copia de `db.json`, borra su bloque `"users"` y su bloque `"sessions"` dejándolos como `{}`, arranca de nuevo y usa el código de instalación que aparece en el registro. Las bibliotecas de los usuarios borrados quedan huérfanas |
 | La biblioteca local no se ve | La carpeta debe ser legible por el usuario `mangashelf`. Por defecto es `/var/lib/mangashelf/library` |
+| `Error de red con api.mangadex.org: fetch failed` | El mensaje indica la causa tras «—». Con `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` faltan los certificados raíz: `sudo apt install ca-certificates && sudo systemctl restart mangashelf`. Con `ENOTFOUND`/`EAI_AGAIN`, revisa el DNS del equipo |
 | `credenciales rechazadas` en una fuente | Revisa el usuario, la contraseña o la clave en **Admin → Fuentes → Editar → Probar conexión** |

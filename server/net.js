@@ -37,7 +37,12 @@ async function request(url, opts = {}, attempt = 0) {
       await sleep(1000 * (attempt + 1));
       return request(url, opts, attempt + 1);
     }
-    throw new Error(`Error de red con ${u.hostname}: ${err.message}`);
+    // fetch() solo dice «fetch failed»; la causa real (DNS, certificados, conexión rechazada…) va en err.cause.
+    const c = err.cause;
+    const why = c ? `${c.code || c.name || ''} ${c.message || ''}`.trim() : '';
+    const hint = /CERT|ISSUER|SELF_SIGNED/.test(why) ? ' (faltan certificados raíz: instala ca-certificates)'
+      : /ENOTFOUND|EAI_AGAIN/.test(why) ? ' (no se resuelve el nombre: revisa el DNS)' : '';
+    throw new Error(`Error de red con ${u.hostname}: ${err.message}${why ? ` — ${why}` : ''}${hint}`);
   }
   if ((res.status === 429 || res.status >= 500) && attempt < 3) {
     const ra = Number(res.headers.get('retry-after'));
