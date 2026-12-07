@@ -170,6 +170,10 @@ async function library(_segs, query) {
     <div class="head">
       <h1>Biblioteca</h1><span class="muted">${items.length} series</span>
       <span class="spacer"></span>
+      <div class="seg" id="viewseg" role="group" aria-label="Vista">
+        <button type="button" data-v="grid" title="Portadas grandes" aria-label="Portadas grandes">▦</button>
+        <button type="button" data-v="list" title="Lista" aria-label="Lista">☰</button>
+      </div>
       <input type="search" id="filter" placeholder="Buscar título…">
       <select id="sort">
         <option value="behind">Más capítulos por leer</option>
@@ -177,16 +181,21 @@ async function library(_segs, query) {
         <option value="readAt">Leído recientemente</option>
         <option value="title">Título</option>
       </select>
-      <button class="btn" id="check">Comprobar ahora</button>
-      <button class="btn" id="covers" title="Guarda en el servidor las portadas que aún se cargan desde otras webs">Descargar portadas</button>
-      <a class="btn primary" href="#/add">Añadir</a>
+      <button class="btn" id="check"><span class="hide-sm">Comprobar ahora</span><span class="show-sm">Comprobar</span></button>
+      <button class="btn" id="covers" title="Guarda en el servidor las portadas que aún se cargan desde otras webs"><span class="hide-sm">Descargar portadas</span><span class="show-sm">Portadas</span></button>
+      <a class="btn primary" id="addbtn" href="#/add">Añadir</a>
     </div>
     <div class="tabs">${FILTERS.map(([k, v]) => `<a class="tab ${k === filter ? 'active' : ''}" href="#/library?f=${k}">${v}
       <span class="small">${items.filter((i) => matchFilter(i, k)).length}</span></a>`).join('')}</div>
     <div id="checkstatus"></div>
     <div id="coverstatus"></div>
     <div id="list"></div>`;
+  const activeTab = $('.tabs .tab.active');
+  if (activeTab) activeTab.parentElement.scrollLeft = activeTab.offsetLeft - 24;
+  const getMode = () => { try { return localStorage.getItem('ms_view') === 'list' ? 'list' : 'grid'; } catch { return 'grid'; } };
+  let mode = getMode();
   const draw = () => {
+    $$('#viewseg button').forEach((b) => b.classList.toggle('on', b.dataset.v === mode));
     const q = $('#filter').value.toLowerCase();
     const sort = $('#sort').value;
     const list = items.filter((i) => matchFilter(i, filter) && i.title.toLowerCase().includes(q));
@@ -198,9 +207,17 @@ async function library(_segs, query) {
       ? `<div class="empty">Tu biblioteca está vacía.<br><br>Añade una serie pegando la URL de su página en la web donde la lees, o usa la extensión del navegador.
          <br><br><a class="btn primary" href="#/add">Añadir serie</a></div>`
       : !list.length ? '<div class="empty">Nada en este filtro.</div>'
+      : mode === 'grid' ? `<div class="pgrid">${list.map(cardHtml).join('')}</div>`
       : `<div class="shelf">${list.map(rowHtml).join('')}</div>`;
   };
   $('#filter').oninput = draw;
+  $('#viewseg').onclick = (e) => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    mode = b.dataset.v;
+    try { localStorage.setItem('ms_view', mode); } catch { /* sin almacenamiento */ }
+    draw();
+  };
   $('#sort').onchange = draw;
   $('#check').onclick = () => startCheck($('#checkstatus'), () => library(null, query));
   $('#covers').onclick = async (e) => {
@@ -240,6 +257,28 @@ async function watchCovers(el, onDone) {
     el.innerHTML = `<div class="box small">Descargando portadas… ${st.done} de ${st.total}</div>`;
     await new Promise((r) => setTimeout(r, 2000));
   }
+}
+
+// Tarjeta grande: la portada abre la ficha; debajo, − / + y el botón para leer (todo con tamaño táctil).
+function cardHtml(i) {
+  const errs = i.links.filter((l) => l.error).length;
+  const go = i.behind > 0 ? i.best.url : (i.readUrl || i.best?.url || i.links[0]?.url);
+  const state = !i.best ? 'none' : i.behind > 0 ? 'behind' : 'ok';
+  return `<div class="pcard" data-id="${esc(i.id)}">
+    <a class="pc-cover" href="#/series/${enc(i.id)}" title="${esc(i.title)}">
+      ${coverImg(i.cover, 'cover')}
+      ${i.status !== 'reading' ? `<span class="pc-status">${esc(STATUS[i.status] || i.status)}</span>` : ''}
+      ${i.behind > 0 ? `<span class="pc-new" title="Capítulos por leer">+${i.behind}</span>` : ''}
+      ${errs ? `<span class="pc-err" title="Hay enlaces con errores; mira la ficha">!</span>` : ''}
+      <span class="pc-bar ${state}" title="Vas en ${fmtCh(i.read)} · último ${fmtCh(i.best?.latest)}">${fmtCh(i.read)} / ${fmtCh(i.best?.latest)}</span>
+    </a>
+    <a class="pc-title" href="#/series/${enc(i.id)}">${esc(i.title)}</a>
+    <div class="pc-actions">
+      <button class="btn" data-step="-1" title="Un capítulo menos" aria-label="Un capítulo menos">−</button>
+      <button class="btn" data-step="1" title="Un capítulo más" aria-label="Un capítulo más">+</button>
+      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn primary pc-go') : '<span></span>'}
+    </div>
+  </div>`;
 }
 
 function rowHtml(i) {
