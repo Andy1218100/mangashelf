@@ -359,6 +359,15 @@ async function checkLink(s, l) {
   save();
 }
 
+// Comprueba un solo enlace (el botón «Comprobar» de cada web en la ficha de la serie).
+async function checkOneLink(uid, seriesId, linkId) {
+  const { s, l } = ownLink(uid, seriesId, linkId);
+  const site = db.sites[l.siteId];
+  if (site?.check === 'off') throw httpError(400, `${site.name} está en «No comprobar»: actualiza el capítulo con la extensión o a mano`);
+  await checkLink(s, l);
+  return view(s);
+}
+
 async function checkSeries(uid, id) {
   const s = ownSeries(uid, id);
   for (const l of s.links) if (db.sites[l.siteId]?.check !== 'off') await checkLink(s, l);
@@ -540,7 +549,7 @@ function deleteUserData(uid) {
 const countOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).length;
 
 module.exports = {
-  STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, downloadCovers, coverStatus, addLink, updateLink, removeLink, checkSeries, preview,
+  STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, downloadCovers, coverStatus, addLink, updateLink, removeLink, checkSeries, checkOneLink, preview,
   listSites, updateSite, deleteSite, testSite, diagnoseUrl, ruleFor, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
   deleteUserData, countOf, ownSeries, view, importManhwaweb,
 };

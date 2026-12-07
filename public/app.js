@@ -405,6 +405,7 @@ async function series([id]) {
               </div>
               ${l.latestUrl ? extLink(l.latestUrl, `Cap. ${fmtCh(l.latest)}`) : ''}
               ${extLink(l.url, 'Abrir')}
+              <button class="btn sm" data-a="check" ${l.check === 'off' ? 'disabled title="Este sitio está en «No comprobar»: usa la extensión o Editar"' : 'title="Comprobar ahora el último capítulo de esta web"'}>Comprobar</button>
               <button class="btn sm ghost" data-a="diag" title="Ver por qué se detecta o no el último capítulo">Diagnóstico</button>
               <button class="btn sm ghost" data-a="set" title="Poner el último capítulo a mano">Editar</button>
               <button class="btn sm ghost danger" data-a="del" title="Quitar este enlace">✕</button>
@@ -495,12 +496,24 @@ async function series([id]) {
           draw(await api(path, { method: 'DELETE' }));
         }
         if (b.dataset.a === 'diag') return diagModal(l.url);
+        if (b.dataset.a === 'check') {
+          const before = l.latest;
+          b.disabled = true;
+          b.textContent = 'Comprobando…';
+          const next = await api(`${path}/check`, { method: 'POST' });
+          const now = next.links.find((x) => x.id === l.id);
+          draw(next);
+          if (now?.error) toast(`${l.siteName}: ${now.error}`, true);
+          else if (before !== null && now.latest > before) toast(`${l.siteName}: ¡capítulo nuevo! ${fmtCh(before)} → ${fmtCh(now.latest)}`);
+          else toast(`${l.siteName}: sin cambios, último capítulo ${fmtCh(now?.latest)}`);
+          return;
+        }
         if (b.dataset.a === 'set') {
           const v = prompt(`Último capítulo publicado en ${l.siteName}`, l.latest ?? '');
           if (v === null) return;
           draw(await api(path, { method: 'PUT', body: { latest: v } }));
         }
-      } catch (err) { toast(err.message, true); }
+      } catch (err) { toast(err.message, true); if (b.dataset.a === 'check') { b.disabled = false; b.textContent = 'Comprobar'; } }
     };
   }
 }
