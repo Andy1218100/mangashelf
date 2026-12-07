@@ -27,26 +27,40 @@
 
 El repositorio es **privado**, así que el servidor necesita permiso para clonarlo. Elige una opción.
 
-**Opción A: GitHub CLI (la más sencilla)**
+**Opción A (recomendada en Debian): clave SSH de solo lectura (deploy key)**
+
+Solo necesita `git`, y la clave únicamente puede leer este repositorio, no toda tu cuenta.
 
 ```bash
-sudo apt install gh        # o el gestor de tu distro
-gh auth login              # sigue las instrucciones (navegador o código)
-gh repo clone Andy1218100/mangashelf
-cd mangashelf
-```
-
-**Opción B: clave SSH de solo lectura (deploy key)**
-
-```bash
-ssh-keygen -t ed25519 -f ~/.ssh/mangashelf -N ""
+sudo apt update && sudo apt install -y git openssh-client
+ssh-keygen -t ed25519 -f ~/.ssh/mangashelf -N "" -C "mangashelf-$(hostname)"
 cat ~/.ssh/mangashelf.pub
 ```
 
-Pega esa clave en GitHub → repositorio → *Settings* → *Deploy keys* → *Add deploy key*, sin marcar *Allow write access*. Después:
+Pega esa línea en <https://github.com/Andy1218100/mangashelf/settings/keys/new>, sin marcar *Allow write access*. Después configura SSH para que `git pull` funcione siempre sin opciones extra:
 
 ```bash
-GIT_SSH_COMMAND="ssh -i ~/.ssh/mangashelf" git clone git@github.com:Andy1218100/mangashelf.git
+cat >> ~/.ssh/config <<'EOF'
+Host github-mangashelf
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/mangashelf
+    IdentitiesOnly yes
+EOF
+chmod 600 ~/.ssh/config
+git clone git@github-mangashelf:Andy1218100/mangashelf.git
+cd mangashelf
+```
+
+La primera vez SSH pregunta si confías en `github.com`. Comprueba que la huella coincide con las [huellas oficiales de GitHub](https://docs.github.com/es/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints) y responde `yes`.
+
+**Opción B: GitHub CLI**
+
+La versión de `gh` de Debian 12 es antigua. Si la usas, instala la de los [repositorios oficiales de GitHub CLI](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
+
+```bash
+gh auth login              # sigue las instrucciones (navegador o código)
+gh repo clone Andy1218100/mangashelf
 cd mangashelf
 ```
 
