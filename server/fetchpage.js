@@ -43,8 +43,8 @@ function safeLookup(hostname, opts, cb) {
 }
 
 const lastHit = new Map();
-async function throttle(host) {
-  const wait = (lastHit.get(host) || 0) + GAP_MS - Date.now();
+async function throttle(host, gap = GAP_MS) {
+  const wait = (lastHit.get(host) || 0) + gap - Date.now();
   lastHit.set(host, Date.now() + Math.max(wait, 0));
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
 }
@@ -122,4 +122,49 @@ async function fetchPage(input, { raw = false } = {}) {
   throw httpError(502, 'Demasiadas redirecciones');
 }
 
-module.exports = { fetchPage, normalizeUrl, isPrivateIp };
+// Descarga una imagen (portada) como bytes, con las mismas protecciones que las páginas (SSRF, tamaño, redirecciones).
+// referer: algunas webs solo sirven sus imágenes si la petición «viene» de ellas, como haría un navegador.
+const IMG_GAP_MS = 600;
+function onceImage(u, maxBytes, referer) {
+  return new Promise((resolve, reject) => {
+    const mod = u.protocol === 'https:' ? https : http;
+    const req = mod.get(u, {
+      lookup: safeLookup,
+      timeout: TIMEOUT,
+      headers: { 'User-Agent': UA, Accept: 'image/webp,image/png,image/jpeg,image/gif,*/*;q=0.5', ...(referer ? { Referer: referer } : {}) },
+    }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume();
+        return resolve({ redirect: new URL(res.headers.location, u) });
+      }
+      if (res.statusCode >= 400) {
+        res.resume();
+        return reject(httpError(502, `${u.hostname} respondió HTTP ${res.statusCode}${[403, 429, 503].includes(res.statusCode) ? ' (bloquea las descargas automáticas)' : ''}`));
+      }
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > maxBytes) { req.destroy(); reject(httpError(502, 'La imagen es demasiado grande')); } else chunks.push(c);
+      });
+      res.on('end', () => resolve({ buffer: Buffer.concat(chunks) }));
+      res.on('error', (e) => reject(httpError(502, `Error leyendo ${u.hostname}: ${e.message}`)));
+    });
+    req.on('timeout', () => req.destroy(httpError(504, `${u.hostname} no respondió en ${TIMEOUT / 1000} s`)));
+    req.on('error', (e) => reject(e.status ? e : httpError(502, `No se pudo conectar con ${u.hostname}: ${e.code || e.message}`)));
+  });
+}
+
+async function fetchImage(input, maxBytes, referer) {
+  let u = normalizeUrl(input);
+  for (let i = 0; i <= MAX_REDIRECTS; i++) {
+    checkLiteral(u);
+    await throttle(u.hostname, IMG_GAP_MS);
+    const r = await onceImage(u, maxBytes, referer);
+    if (!r.redirect) return r.buffer;
+    u = normalizeUrl(r.redirect.href);
+  }
+  throw httpError(502, 'Demasiadas redirecciones');
+}
+
+module.exports = { fetchPage, fetchImage, normalizeUrl, isPrivateIp };

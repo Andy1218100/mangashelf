@@ -178,11 +178,13 @@ async function library(_segs, query) {
         <option value="title">Título</option>
       </select>
       <button class="btn" id="check">Comprobar ahora</button>
+      <button class="btn" id="covers" title="Guarda en el servidor las portadas que aún se cargan desde otras webs">Descargar portadas</button>
       <a class="btn primary" href="#/add">Añadir</a>
     </div>
     <div class="tabs">${FILTERS.map(([k, v]) => `<a class="tab ${k === filter ? 'active' : ''}" href="#/library?f=${k}">${v}
       <span class="small">${items.filter((i) => matchFilter(i, k)).length}</span></a>`).join('')}</div>
     <div id="checkstatus"></div>
+    <div id="coverstatus"></div>
     <div id="list"></div>`;
   const draw = () => {
     const q = $('#filter').value.toLowerCase();
@@ -201,6 +203,15 @@ async function library(_segs, query) {
   $('#filter').oninput = draw;
   $('#sort').onchange = draw;
   $('#check').onclick = () => startCheck($('#checkstatus'), () => library(null, query));
+  $('#covers').onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await api('/covers/download', { method: 'POST' });
+      if (!r.queued) toast('No hay portadas pendientes: todas están guardadas o las series no tienen portada.');
+      else await watchCovers($('#coverstatus'), () => library(null, query));
+    } catch (err) { toast(err.message, true); }
+    e.target.disabled = false;
+  };
   $('#list').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-step]');
     if (!b) return;
@@ -213,6 +224,22 @@ async function library(_segs, query) {
   });
   draw();
   watchCheck($('#checkstatus'));
+}
+
+// Sigue la descarga de portadas (en segundo plano en el servidor) y avisa al terminar.
+async function watchCovers(el, onDone) {
+  while (el.isConnected) {
+    const st = await api('/covers/status');
+    if (!st.running) {
+      el.innerHTML = '';
+      toast(st.failed
+        ? `Portadas: ${st.total - st.failed} guardadas, ${st.failed} fallaron. Última: ${st.lastError}`
+        : `Portadas guardadas: ${st.total}`, st.failed > 0);
+      return onDone();
+    }
+    el.innerHTML = `<div class="box small">Descargando portadas… ${st.done} de ${st.total}</div>`;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
 }
 
 function rowHtml(i) {
@@ -857,12 +884,15 @@ async function adminServer(el) {
       <label class="check"><input type="checkbox" id="priv" ${s.allowPrivateHosts ? 'checked' : ''}>
         Permitir enlaces a direcciones de la red local (192.168.x.x, localhost…)</label>
       <p class="muted small" style="margin:0">Déjalo desactivado salvo que sigas webs alojadas en tu propia red: activado, cualquier usuario podría usar el servidor para consultar servicios internos de tu red.</p>
+      <label class="check"><input type="checkbox" id="dlc" ${s.downloadCovers ? 'checked' : ''}>
+        Descargar las portadas al servidor (en vez de enlazar la imagen de la web)</label>
+      <p class="muted small" style="margin:0">Las portadas quedan guardadas en <code>data/covers</code> y se ven aunque la web original las bloquee o cambie. Se descargan en segundo plano, una a una; si una web las bloquea, la serie sigue usando la imagen original.</p>
       <div><button class="btn primary">Guardar</button></div>
     </form>`;
   $('#sf').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api('/settings', { method: 'PUT', body: { checkIntervalMin: Number($('#interval').value), allowPrivateHosts: $('#priv').checked } });
+      await api('/settings', { method: 'PUT', body: { checkIntervalMin: Number($('#interval').value), allowPrivateHosts: $('#priv').checked, downloadCovers: $('#dlc').checked } });
       toast('Ajustes guardados');
     } catch (err) { toast(err.message, true); }
   };

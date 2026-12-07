@@ -13,6 +13,7 @@ function defaults() {
     settings: {
       checkIntervalMin: 360,     // comprobación automática de los enlaces (0 = nunca)
       allowPrivateHosts: false,  // permitir comprobar direcciones de la red local
+      downloadCovers: false,     // guardar en el servidor las portadas de las series (en vez de enlazarlas)
     },
     users: {},    // id -> { id, username, role, hash, salt, disabled, createdAt }
     sessions: {}, // sha256(token) -> { userId, expiresAt, ... }

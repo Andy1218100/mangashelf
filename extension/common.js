@@ -118,6 +118,39 @@ function detectPage(rule, diag) {
   };
 }
 
+// Se inyecta en una página de manhwaweb.com con la sesión iniciada: lee tus listas (Siguiendo, Pendiente,
+// Finalizado, Abandonado) con la misma API que usa esa web. Debe ser autosuficiente (chrome.scripting).
+// La sesión de ManhwaWeb se queda en el navegador: solo se devuelven título, portada y capítulos.
+async function readManhwawebLibrary() {
+  const token = localStorage.getItem('tokenCommers');
+  if (!token) return { error: 'No has iniciado sesión en ManhwaWeb. Inicia sesión en esa web y vuelve a intentarlo.' };
+  const API = 'https://api.manhwaweb.com';
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const num = (v) => { const n = Number(String(v).replace(',', '.')); return v !== null && v !== undefined && v !== '' && Number.isFinite(n) && n >= 0 ? n : null; };
+  const items = [];
+  const seen = new Set();
+  try {
+    for (const list of ['siguiendo', 'pendiente', 'finalizado', 'abandonado']) {
+      for (let page = 0; page < 60; page++) {
+        const r = await fetch(`${API}/follow/manhwa/${list}?page=${page}`, { headers: { Authorization: `Bearer ${token}` } });
+        if (r.status === 401 || r.status === 403) return { error: 'ManhwaWeb rechazó tu sesión. Vuelve a iniciar sesión en esa web.' };
+        if (!r.ok) return { error: `ManhwaWeb respondió HTTP ${r.status} al leer la lista «${list}».` };
+        const data = await r.json();
+        for (const m of data.manhwas2 || []) {
+          const id = m.real_id || m._id;
+          if (!id || seen.has(id)) continue;
+          seen.add(id); // si una serie apareciera en dos listas, se queda con la primera
+          items.push({ id, list, title: String(m.the_real_name || m.name_esp || id), cover: m._imagen || null, latest: num(m._numero_cap ?? m.numero_cap_esp), read: num(m.chapter) });
+        }
+        if (!data.next) break;
+        await wait(350);
+      }
+      await wait(350);
+    }
+  } catch (e) { return { error: `No se pudo leer tu biblioteca: ${e.message}` }; }
+  return { items };
+}
+
 async function getConfig() {
   const { server = '', token = '' } = await chrome.storage.local.get(['server', 'token']);
   return { server: server.replace(/\/+$/, ''), token };

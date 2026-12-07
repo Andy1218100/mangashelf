@@ -168,6 +168,8 @@ on('PUT', '/api/series/:id/links/:lid', 'user', ({ user, params, body }) => shel
 on('DELETE', '/api/series/:id/links/:lid', 'user', ({ user, params }) => shelf.removeLink(user.id, params.id, params.lid));
 on('POST', '/api/preview', 'user', ({ user, body }) => shelf.preview(user.id, need(body.url, 'url')));
 
+on('POST', '/api/covers/download', 'user', ({ user }) => shelf.downloadCovers(user.id));
+on('GET', '/api/covers/status', 'user', () => shelf.coverStatus);
 on('GET', '/api/events', 'user', ({ user, query }) => shelf.eventsOf(user.id, Math.min(Number(query.get('limit')) || 200, 1000)));
 on('POST', '/api/check', 'user', ({ user }) => shelf.checkAll(user.role === 'admin' ? null : user.id));
 on('GET', '/api/check/status', 'user', () => shelf.status);
@@ -193,6 +195,7 @@ on('GET', '/api/ext/series', 'ext', ({ user }) => shelf.seriesOf(user.id)
   .map((s) => ({ id: s.id, title: s.title, hosts: s.links.map((l) => l.host) }))
   .sort((a, b) => a.title.localeCompare(b.title)));
 on('POST', '/api/ext/assign', 'ext', ({ user, body }) => shelf.assign(user.id, body));
+on('POST', '/api/ext/import', 'ext', ({ user, body }) => shelf.importManhwaweb(user.id, body.items));
 on('POST', '/api/ext/add', 'ext', ({ user, body }) => {
   const data = { url: need(body.url, 'url'), latest: body.latest, latestUrl: body.latestUrl, cover: body.cover, via: 'ext' };
   if (!body.seriesId) return shelf.createSeries(user.id, { ...data, title: body.title, read: body.read });
@@ -217,6 +220,7 @@ on('DELETE', '/api/admin/users/:id', 'admin', ({ user, params }) => {
 const SETTINGS = {
   checkIntervalMin: (v) => Number.isInteger(v) && (v === 0 || (v >= 30 && v <= 10080)),
   allowPrivateHosts: (v) => typeof v === 'boolean',
+  downloadCovers: (v) => typeof v === 'boolean',
 };
 on('GET', '/api/settings', 'user', () => db.settings);
 on('PUT', '/api/settings', 'admin', ({ body }) => {

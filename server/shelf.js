@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { db, save, DATA_DIR } = require('./db');
-const { fetchPage, normalizeUrl } = require('./fetchpage');
+const { fetchPage, fetchImage, normalizeUrl } = require('./fetchpage');
 const { detect, compileUserRegex, diagnose } = require('./detect');
 const connectors = require('./connectors');
 
@@ -179,6 +179,7 @@ function createSeries(uid, body) {
   if (body.url) {
     try { addLink(uid, id, body); } catch (e) { delete db.series[id]; throw e; }
   }
+  autoCover(s);
   save();
   return view(s);
 }
@@ -188,11 +189,24 @@ function updateSeries(uid, id, body) {
   if (body.title !== undefined) { const t = cleanTitle(body.title); if (!t) throw httpError(400, 'Falta el título'); s.title = t; }
   if (body.status !== undefined) { if (!STATUSES.includes(body.status)) throw httpError(400, 'Estado no válido'); s.status = body.status; }
   if (body.read !== undefined) { s.read = chapterValue(body.read); s.readAt = now(); if (body.readUrl !== undefined) s.readUrl = optUrl(body.readUrl); }
-  if (body.cover !== undefined) { s.cover = optUrl(body.cover); removeCoverFile(s); } // una dirección (o vacío) sustituye a la portada subida
+  if (body.cover !== undefined) { s.cover = optUrl(body.cover); removeCoverFile(s); autoCover(s); } // una dirección (o vacío) sustituye a la portada subida
   if (body.notes !== undefined) s.notes = String(body.notes || '').slice(0, 2000);
   s.updatedAt = now();
   save();
   return view(s);
+}
+
+// Escribe los bytes de una imagen ya validada como portada local de la serie (escritura atómica).
+function writeCover(s, buf, ext) {
+  fs.mkdirSync(COVER_DIR, { recursive: true });
+  const tmp = coverPath(s.id, ext) + '.tmp';
+  fs.writeFileSync(tmp, buf, { mode: 0o600 });
+  removeCoverFile(s);
+  fs.renameSync(tmp, coverPath(s.id, ext));
+  s.coverFile = ext;
+  s.coverAt = Date.now();
+  s.updatedAt = now();
+  save();
 }
 
 // Guarda la imagen subida (bytes en bruto) como portada de la serie.
@@ -202,16 +216,65 @@ function setCoverFile(uid, id, buf) {
   if (buf.length > MAX_COVER) throw httpError(413, `La imagen pesa demasiado (máximo ${MAX_COVER / 1048576} MB)`);
   const ext = sniffImage(buf);
   if (!ext) throw httpError(400, 'Formato no admitido: usa JPG, PNG, WebP o GIF');
-  fs.mkdirSync(COVER_DIR, { recursive: true });
-  const tmp = coverPath(id, ext) + '.tmp';
-  fs.writeFileSync(tmp, buf, { mode: 0o600 });
-  removeCoverFile(s);
-  fs.renameSync(tmp, coverPath(id, ext));
-  s.coverFile = ext;
-  s.coverAt = Date.now();
-  s.updatedAt = now();
-  save();
+  writeCover(s, buf, ext);
   return view(s);
+}
+
+// ---------- Descarga de portadas ----------
+// Con «Descargar portadas» activado (Admin → Servidor), o con el botón de la biblioteca, el servidor guarda
+// las portadas de las webs como archivos propios. Va en segundo plano y de una en una; si una web las bloquea,
+// la serie conserva el enlace a la imagen original y se anota el motivo.
+const MAX_DL_COVER = 4 * 1024 * 1024;
+const coverQueue = [];
+const coverQueued = new Set();
+const coverStatus = { running: false, total: 0, done: 0, failed: 0, lastError: null };
+
+async function downloadCover(s) {
+  const remote = s.cover;
+  let referer;
+  try { referer = new URL(s.links[0].url).origin + '/'; } catch { /* sin enlaces */ }
+  const buf = await fetchImage(remote, MAX_DL_COVER, referer);
+  const ext = sniffImage(buf);
+  if (!ext) throw httpError(502, 'La web no devolvió una imagen (JPG, PNG, WebP o GIF)');
+  // Mientras se descargaba, la serie pudo borrarse o recibir otra portada (subida a mano, otra dirección).
+  if (!db.series[s.id] || s.coverFile || s.cover !== remote) return;
+  writeCover(s, buf, ext);
+}
+
+async function runCoverQueue() {
+  if (coverStatus.running) return;
+  coverStatus.running = true;
+  try {
+    while (coverQueue.length) {
+      const s = coverQueue.shift();
+      coverQueued.delete(s.id);
+      try { await downloadCover(s); } catch (e) { coverStatus.failed++; coverStatus.lastError = `${s.title}: ${e.message}`; }
+      coverStatus.done++;
+    }
+  } finally {
+    coverStatus.running = false;
+  }
+}
+
+// Pone en cola la portada remota de una serie si aún no tiene archivo propio.
+function queueCover(s) {
+  if (!s.cover || s.coverFile || coverQueued.has(s.id)) return false;
+  if (!coverStatus.running) Object.assign(coverStatus, { total: 0, done: 0, failed: 0, lastError: null });
+  coverQueued.add(s.id);
+  coverQueue.push(s);
+  coverStatus.total++;
+  runCoverQueue().catch((e) => console.error('Portadas:', e.message));
+  return true;
+}
+
+// Cada vez que una serie recibe una portada remota; solo actúa si el ajuste está activado.
+const autoCover = (s) => { if (db.settings.downloadCovers) queueCover(s); };
+
+// Botón de la biblioteca: baja las portadas que faltan de tus series (aunque el ajuste esté desactivado).
+function downloadCovers(uid) {
+  let queued = 0;
+  for (const s of Object.values(db.series)) if (s.uid === uid && queueCover(s)) queued++;
+  return { queued, ...coverStatus };
 }
 
 // Ruta del archivo de la portada subida (o null) para servirlo.
@@ -241,6 +304,7 @@ function addLink(uid, seriesId, body) {
   };
   s.links.push(link);
   if (!s.cover && body.cover) s.cover = optUrl(body.cover);
+  autoCover(s);
   s.updatedAt = now();
   save();
   return view(s);
@@ -287,6 +351,7 @@ async function checkLink(s, l) {
     const d = await inspect(l.url, site);
     setLatest(s, l, d.latest, d.latestUrl, 'server');
     if (!s.cover && d.cover) s.cover = d.cover;
+    autoCover(s);
   } catch (e) {
     l.checkedAt = now();
     l.error = e.message;
@@ -347,6 +412,36 @@ function schedule() {
   const min = db.settings.checkIntervalMin;
   if (min > 0) timer = setInterval(() => checkAll(), min * 60000);
   if (timer) timer.unref?.();
+}
+
+// ---------- Importar una biblioteca externa (la envía la extensión) ----------
+// Listas de ManhwaWeb → estado en MangaShelf.
+const IMPORT_STATUS = { siguiendo: 'reading', pendiente: 'plan', finalizado: 'completed', abandonado: 'dropped' };
+const MAX_IMPORT = 500;
+
+// Crea una serie por cada elemento con su enlace de ManhwaWeb (así el conector la mantiene al día).
+// Las series cuyo enlace ya está en la biblioteca se omiten sin tocarlas.
+function importManhwaweb(uid, items) {
+  if (!Array.isArray(items) || !items.length) throw httpError(400, 'No llegó ninguna serie para importar');
+  if (items.length > MAX_IMPORT) throw httpError(400, `Máximo ${MAX_IMPORT} series por envío`);
+  const known = new Set();
+  for (const s of Object.values(db.series)) if (s.uid === uid) for (const l of s.links) known.add(l.url);
+  const out = { created: 0, skipped: 0, failed: [] };
+  for (const it of items) {
+    const title = cleanTitle(it?.title);
+    try {
+      const id = String(it?.id || '');
+      if (!/^[\p{L}\p{N}_.-]{1,120}$/u.test(id)) throw httpError(400, 'Identificador no válido'); // hay ids con tildes o ñ
+      const status = IMPORT_STATUS[it.list];
+      if (!status) throw httpError(400, 'Lista no válida');
+      const url = `https://manhwaweb.com/manhwa/${encodeURIComponent(id)}`;
+      if (known.has(url)) { out.skipped++; continue; }
+      createSeries(uid, { title, status, cover: it.cover, read: it.read, url, latest: it.latest, via: 'ext' });
+      known.add(url);
+      out.created++;
+    } catch (e) { out.failed.push({ title: title || String(it?.id || '?'), error: e.message }); }
+  }
+  return out;
 }
 
 // ---------- Novedades ----------
@@ -417,6 +512,7 @@ function applyReport({ s, l, score }, url, body) {
     setLatest(s, l, latest, optUrl(body.latestUrl), 'ext');
   }
   if (!s.cover && body.cover) s.cover = optUrl(body.cover);
+  autoCover(s);
   if (out.changed.length) s.updatedAt = now();
   save();
   return { ...out, series: view(s) };
@@ -444,7 +540,7 @@ function deleteUserData(uid) {
 const countOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).length;
 
 module.exports = {
-  STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, addLink, updateLink, removeLink, checkSeries, preview,
+  STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, downloadCovers, coverStatus, addLink, updateLink, removeLink, checkSeries, preview,
   listSites, updateSite, deleteSite, testSite, diagnoseUrl, ruleFor, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
-  deleteUserData, countOf, ownSeries, view,
+  deleteUserData, countOf, ownSeries, view, importManhwaweb,
 };
