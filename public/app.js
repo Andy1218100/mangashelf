@@ -273,6 +273,23 @@ function watchCheck(el, after) {
   cleanup = () => { clearTimeout(timer); if (prev) prev(); };
 }
 
+// ---------- Portada manual ----------
+// Reduce la imagen elegida (máx. 600 px de ancho) antes de subirla: la biblioteca carga muchas portadas a la vez.
+// Los GIF se suben tal cual para no perder la animación; si el navegador no puede procesarla, se sube el original.
+async function shrinkImage(file) {
+  if (file.type === 'image/gif' || file.size < 150 * 1024) return file;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 600 / bmp.width);
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.88));
+    return blob && blob.type === 'image/webp' && blob.size < file.size ? blob : file;
+  } catch { return file; }
+}
+
 // ---------- Ficha de una serie ----------
 async function series([id]) {
   view.innerHTML = `<div class="loading">Cargando…</div>`;
@@ -283,7 +300,18 @@ async function series([id]) {
     view.innerHTML = `
       <div class="head"><a class="btn sm ghost" href="#/library">← Biblioteca</a></div>
       <div class="detail">
-        <div>${coverImg(s.cover)}</div>
+        <div>${coverImg(s.cover)}
+          <div class="row" style="margin-top:8px"><button type="button" class="btn sm" id="coverbtn">Cambiar portada</button></div>
+          <div class="box coverbox" id="coverbox" hidden>
+            <label class="form" style="max-width:none">Subir una imagen (JPG, PNG, WebP o GIF)
+              <input type="file" id="cfile" accept="image/jpeg,image/png,image/webp,image/gif"></label>
+            <form class="row" id="curlf">
+              <input type="text" id="curl" placeholder="o pega la dirección de una imagen" style="flex:1;min-width:0">
+              <button class="btn sm">Usar</button>
+            </form>
+            <button type="button" class="btn sm ghost danger" id="cclear">Quitar portada</button>
+          </div>
+        </div>
         <div class="meta">
           <h1>${esc(s.title)}</h1>
           <div class="stat">
@@ -361,6 +389,31 @@ async function series([id]) {
     $('#delete').onclick = async () => {
       if (!confirm(`¿Borrar «${s.title}» de tu biblioteca? Se pierden sus enlaces y tu progreso. No se puede deshacer.`)) return;
       try { await api(`/series/${enc(s.id)}`, { method: 'DELETE' }); location.hash = '#/library'; } catch (err) { toast(err.message, true); }
+    };
+    $('#coverbtn').onclick = () => { $('#coverbox').hidden = !$('#coverbox').hidden; };
+    $('#cfile').onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      try {
+        const blob = await shrinkImage(file);
+        const r = await fetch(`/api/series/${enc(s.id)}/cover`, {
+          method: 'PUT', credentials: 'same-origin', body: blob,
+          headers: { 'X-Requested-With': 'MangaShelf', 'Content-Type': blob.type || 'application/octet-stream' },
+        });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
+        draw(data);
+        toast('Portada actualizada');
+      } catch (err) { toast(err.message, true); e.target.value = ''; }
+    };
+    $('#curlf').onsubmit = async (e) => {
+      e.preventDefault();
+      const url = $('#curl').value.trim();
+      if (!/^https?:\/\//i.test(url)) return toast('Pega una dirección que empiece por http:// o https://', true);
+      try { draw(await put({ cover: url })); toast('Portada actualizada'); } catch (err) { toast(err.message, true); }
+    };
+    $('#cclear').onclick = async () => {
+      try { draw(await put({ cover: '' })); toast('Portada quitada'); } catch (err) { toast(err.message, true); }
     };
     $('#notes').onchange = async () => {
       try { await put({ notes: $('#notes').value }); toast('Notas guardadas'); } catch (err) { toast(err.message, true); }

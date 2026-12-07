@@ -89,6 +89,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 /* Detalle */
 .detail { display: grid; grid-template-columns: 220px 1fr; gap: 28px; }
 .detail .cover { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); background: var(--panel-2); }
+.coverbox { margin-top: 8px; display: flex; flex-direction: column; gap: 10px; }
 .detail .meta { display: flex; flex-direction: column; gap: 10px; }
 .desc { white-space: pre-line; color: #c9ccd0; max-height: 9.5em; overflow: hidden; position: relative; }
 .desc.open { max-height: none; }
