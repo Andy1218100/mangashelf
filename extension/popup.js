@@ -25,6 +25,7 @@ async function main() {
     return;
   }
   setupAuto();
+  setupImport();
   rule = await apiCall(`/rule?url=${encodeURIComponent(tab.url)}`).catch(() => null);
   $('#diag').onclick = (e) => { e.preventDefault(); showDiag(); };
   try {
@@ -106,6 +107,50 @@ async function showUnmatched() {
       $('#msg').textContent = 'Guardado.';
     } catch (err) { fail(err); }
   });
+}
+
+// ---------- Importar la biblioteca de ManhwaWeb ----------
+const LIST_NAME = { siguiendo: 'Siguiendo', pendiente: 'Pendiente', finalizado: 'Finalizado', abandonado: 'Abandonado' };
+
+function setupImport() {
+  let host = '';
+  try { host = new URL(tab.url).hostname.toLowerCase(); } catch { return; }
+  if (host !== 'manhwaweb.com' && host !== 'www.manhwaweb.com') return;
+  const box = $('#imp');
+  box.hidden = false;
+  box.innerHTML = `<div class="sugg"><b>Tu biblioteca de ManhwaWeb</b>
+    <p class="small muted">Trae a MangaShelf todo lo que sigues allí, con tu capítulo y la portada. Lo que ya tengas aquí no se toca.</p>
+    <button id="imp-go">Importar mi biblioteca</button><div id="imp-msg" class="small"></div></div>`;
+  $('#imp-go').onclick = runImport;
+}
+
+async function runImport() {
+  const btn = $('#imp-go');
+  const msg = $('#imp-msg');
+  const say = (text, cls = '') => { msg.className = `small ${cls}`; msg.textContent = text; };
+  btn.disabled = true;
+  try {
+    say('Leyendo tus listas de ManhwaWeb…');
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readManhwawebLibrary });
+    if (!result || result.error) throw new Error(result?.error || 'No se pudo leer la biblioteca');
+    if (!result.items.length) throw new Error('Tu biblioteca de ManhwaWeb está vacía.');
+    const total = { created: 0, skipped: 0, failed: [] };
+    for (let i = 0; i < result.items.length; i += 100) {
+      say(`Enviando a MangaShelf… ${Math.min(i + 100, result.items.length)} de ${result.items.length}`);
+      const r = await apiCall('/import', { items: result.items.slice(i, i + 100) });
+      total.created += r.created;
+      total.skipped += r.skipped;
+      total.failed.push(...r.failed);
+    }
+    const byList = {};
+    for (const it of result.items) byList[it.list] = (byList[it.list] || 0) + 1;
+    const detail = Object.entries(byList).map(([l, n]) => `${LIST_NAME[l]}: ${n}`).join(' · ');
+    msg.className = 'small ok';
+    msg.innerHTML = `Listo: ${total.created} importadas, ${total.skipped} ya estaban${total.failed.length ? `, ${total.failed.length} con error` : ''}.<br><span class="muted">${esc(detail)}</span>`
+      + (total.failed.length ? `<ul class="hints">${total.failed.slice(0, 5).map((f) => `<li>${esc(f.title)}: ${esc(f.error)}</li>`).join('')}</ul>` : '');
+    btn.textContent = 'Importar de nuevo';
+  } catch (e) { say(e.message || String(e), 'err'); }
+  btn.disabled = false;
 }
 
 // Diagnóstico de la página tal como la ve tu navegador (ya cargada, con JavaScript).
