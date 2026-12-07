@@ -164,6 +164,7 @@ on('PUT', '/api/series/:id', 'user', ({ user, params, body }) => shelf.updateSer
 on('DELETE', '/api/series/:id', 'user', ({ user, params }) => { shelf.deleteSeries(user.id, params.id); return { ok: true }; });
 on('POST', '/api/series/:id/check', 'user', ({ user, params }) => shelf.checkSeries(user.id, params.id));
 on('POST', '/api/series/:id/links', 'user', ({ user, params, body }) => shelf.addLink(user.id, params.id, { ...body, via: 'manual' }));
+on('POST', '/api/series/:id/links/:lid/check', 'user', ({ user, params }) => shelf.checkOneLink(user.id, params.id, params.lid));
 on('PUT', '/api/series/:id/links/:lid', 'user', ({ user, params, body }) => shelf.updateLink(user.id, params.id, params.lid, body));
 on('DELETE', '/api/series/:id/links/:lid', 'user', ({ user, params }) => shelf.removeLink(user.id, params.id, params.lid));
 on('POST', '/api/preview', 'user', ({ user, body }) => shelf.preview(user.id, need(body.url, 'url')));
