@@ -453,6 +453,27 @@ function importManhwaweb(uid, items) {
   return out;
 }
 
+// Añade varias series a la vez (la extensión las lee en el navegador desde una lista de la web).
+// Cada elemento: { url, title, cover?, latest?, latestUrl?, read? }. Se omiten las que ya están en la biblioteca.
+function importSeries(uid, items) {
+  if (!Array.isArray(items) || !items.length) throw httpError(400, 'No llegó ninguna serie para añadir');
+  if (items.length > MAX_IMPORT) throw httpError(400, `Máximo ${MAX_IMPORT} series por envío`);
+  const known = new Set();
+  for (const s of Object.values(db.series)) if (s.uid === uid) for (const l of s.links) known.add(l.url);
+  const out = { created: 0, skipped: 0, failed: [] };
+  for (const it of items) {
+    const title = cleanTitle(it?.title);
+    try {
+      const url = normalizeUrl(it?.url).href;
+      if (known.has(url)) { out.skipped++; continue; }
+      createSeries(uid, { title, status: 'reading', cover: it.cover, read: it.read, url, latest: it.latest, latestUrl: it.latestUrl, via: 'ext' });
+      known.add(url);
+      out.created++;
+    } catch (e) { out.failed.push({ title: title || String(it?.url || '?'), error: e.message }); }
+  }
+  return out;
+}
+
 // ---------- Novedades ----------
 function eventsOf(uid, limit = 200) {
   const out = [];
@@ -551,5 +572,5 @@ const countOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).l
 module.exports = {
   STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, downloadCovers, coverStatus, addLink, updateLink, removeLink, checkSeries, checkOneLink, preview,
   listSites, updateSite, deleteSite, testSite, diagnoseUrl, ruleFor, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
-  deleteUserData, countOf, ownSeries, view, importManhwaweb,
+  deleteUserData, countOf, ownSeries, view, importManhwaweb, importSeries,
 };

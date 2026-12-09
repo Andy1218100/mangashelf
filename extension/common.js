@@ -151,6 +151,73 @@ async function readManhwawebLibrary() {
   return { items };
 }
 
+// Se inyecta en lector-mangas.lat: lista las series que enlaza la página (inicio, listados, listas…).
+// Devuelve [{ slug, title }]; el título sale del texto del enlace o, si no hay, del propio identificador.
+function scanLectorMangaSeries() {
+  const found = new Map();
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim().replace(/^\d+\s+[\d.,]+\s*[KMkm]?\s+/, '');
+  for (const a of document.querySelectorAll('a[href]')) {
+    let u;
+    try { u = new URL(a.href, location.href); } catch { continue; }
+    if (u.hostname.replace(/^www\./, '') !== 'lector-mangas.lat') continue;
+    const m = u.pathname.match(/^\/comics\/([^/]+)\/?$/);
+    if (!m) continue;
+    let slug = m[1];
+    try { slug = decodeURIComponent(slug); } catch { /* se queda tal cual */ }
+    const t = clean(a.textContent) || clean(a.getAttribute('aria-label'));
+    const cur = found.get(slug) || { slug, title: '' };
+    if (!cur.title && t.length > 1 && !/^(leer|ver)$/i.test(t)) cur.title = t.slice(0, 120);
+    found.set(slug, cur);
+  }
+  const pretty = (s) => s.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return [...found.values()].map((x) => ({ slug: x.slug, title: x.title || pretty(x.slug) }));
+}
+
+// Se inyecta en lector-mangas.lat: abre la página de cada serie (desde tu navegador, con una pausa entre una y
+// otra) y saca título, portada y último capítulo. Mismo análisis que server/connectors.js (parseLectorSeries).
+async function readLectorMangaSeries(slugs) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const decode = (t) => t.replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'" }[e]));
+  const out = [];
+  for (const slug of slugs) {
+    try {
+      const r = await fetch(`${location.origin}/comics/${encodeURIComponent(slug)}`, { credentials: 'omit' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const html = await r.text();
+      let title = '';
+      let cover = null;
+      let isSeries = false;
+      for (const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/g)) {
+        let data;
+        try { data = JSON.parse(m[1]); } catch { continue; }
+        for (const x of (Array.isArray(data) ? data : data['@graph'] || [data])) {
+          if ([].concat(x?.['@type'] || []).includes('ComicSeries')) {
+            isSeries = true;
+            title = title || String(x.name || '');
+            cover = cover || (typeof x.image === 'string' ? x.image : null);
+          }
+        }
+      }
+      if (!title) {
+        const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']*)["']/);
+        title = og ? decode(og[1]).replace(/\s*[-|]\s*Leer online.*$/i, '') : '';
+      }
+      if (!cover) {
+        const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']*)["']/);
+        cover = og ? decode(og[1]) : null;
+      }
+      const re = new RegExp(`/comics/${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/capitulo-(\\d+(?:\\.\\d+)?)(?=["'#?/\\s])`, 'g');
+      let latest = null;
+      for (const m of html.matchAll(re)) { const n = Number(m[1]); if (latest === null || n > latest) latest = n; }
+      const base = `${location.origin}/comics/${encodeURIComponent(slug)}`;
+      if (!isSeries && latest === null) throw new Error('esa serie no existe o la página no trae datos');
+      out.push({ slug, url: base, title: title.replace(/\s+/g, ' ').trim().slice(0, 200), cover: cover && /^https?:\/\//.test(cover) ? cover : null, latest, latestUrl: latest === null ? base : `${base}/capitulo-${latest}` });
+    } catch (e) { out.push({ slug, error: e.message }); }
+    await wait(450);
+  }
+  return out;
+}
+
 async function getConfig() {
   const { server = '', token = '' } = await chrome.storage.local.get(['server', 'token']);
   return { server: server.replace(/\/+$/, ''), token };
