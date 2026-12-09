@@ -218,6 +218,61 @@ async function readLectorMangaSeries(slugs) {
   return out;
 }
 
+// Se inyecta en olympusxyz.com (o su otro dominio): lista las series que enlaza la página.
+// Devuelve [{ slug, title }] con el identificador de la API (sin el «comic-» de la URL).
+function scanOlympusSeries() {
+  const hosts = ['olympusxyz.com', 'www.olympusxyz.com', 'zonaolympus.gettocaboca.com'];
+  const found = new Map();
+  // El texto de la tarjeta viene mezclado: inicial, «201 caps», estado y título. Se deja solo el título.
+  const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim()
+    .replace(/^[^\s]\s?(?=\d+\s*caps|Activo|Finalizado|Pausado|Cancelado|Hiato|Abandonado)/i, '')
+    .replace(/^\d+\s*caps\s*/i, '')
+    .replace(/^(Activo|Finalizado|Pausado|Cancelado|Hiato|Abandonado)\s*/i, '');
+  for (const a of document.querySelectorAll('a[href]')) {
+    let u;
+    try { u = new URL(a.href, location.href); } catch { continue; }
+    if (!hosts.includes(u.hostname)) continue;
+    const m = u.pathname.match(/^\/series\/comic-([\w.-]+)\/?$/);
+    if (!m) continue;
+    const t = clean(a.textContent) || clean(a.getAttribute('aria-label'));
+    const cur = found.get(m[1]) || { slug: m[1], title: '' };
+    if (!cur.title && t.length > 1) cur.title = t.slice(0, 120);
+    found.set(m[1], cur);
+  }
+  const pretty = (s) => s.replace(/-\d{8}-\d+$/, '').replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  return [...found.values()].map((x) => ({ slug: x.slug, title: x.title || pretty(x.slug) }));
+}
+
+// Se inyecta en olympusxyz.com: pide a la API del propio sitio (desde tu navegador, con pausa) la ficha y la
+// primera página de capítulos de cada serie. Mismo análisis que server/connectors.js (parseOlympus).
+async function readOlympusSeries(slugs) {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const site = 'https://olympusxyz.com';
+  const get = async (path) => {
+    const r = await fetch(path, { credentials: 'omit', headers: { accept: 'application/json' } });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  };
+  const out = [];
+  for (const slug of slugs) {
+    try {
+      const api = `/api/series/${encodeURIComponent(slug)}`;
+      const d = (await get(api))?.data;
+      if (!d?.name) throw new Error('esa serie no existe o no trae datos');
+      const list = (await get(`${api}/chapters?page=1&direction=desc&type=comic`))?.data;
+      let last = null;
+      for (const c of Array.isArray(list) ? list : []) {
+        const n = Number(String(c?.name).replace(',', '.'));
+        if (Number.isFinite(n) && n >= 0 && n <= 20000 && (!last || n > last.n)) last = { n, name: String(c.name) };
+      }
+      const base = `${site}/series/comic-${encodeURIComponent(slug)}`;
+      out.push({ slug, url: base, title: String(d.name).replace(/\s+/g, ' ').trim().slice(0, 200), cover: typeof d.cover === 'string' && /^https?:\/\//.test(d.cover) ? d.cover : null, latest: last ? last.n : null, latestUrl: last ? `${base}/capitulo/${encodeURIComponent(last.name)}` : base });
+    } catch (e) { out.push({ slug, error: e.message }); }
+    await wait(450);
+  }
+  return out;
+}
+
 async function getConfig() {
   const { server = '', token = '' } = await chrome.storage.local.get(['server', 'token']);
   return { server: server.replace(/\/+$/, ''), token };

@@ -115,7 +115,8 @@ const LIST_NAME = { siguiendo: 'Siguiendo', pendiente: 'Pendiente', finalizado: 
 function setupImport() {
   let host = '';
   try { host = new URL(tab.url).hostname.toLowerCase(); } catch { return; }
-  if (host === 'lector-mangas.lat' || host === 'www.lector-mangas.lat') return setupLector();
+  const list = LIST_SITES[host.replace(/^www\./, '')];
+  if (list) return setupLector(list);
   if (host !== 'manhwaweb.com' && host !== 'www.manhwaweb.com') return;
   const box = $('#imp');
   box.hidden = false;
@@ -154,19 +155,27 @@ async function runImport() {
   btn.disabled = false;
 }
 
-// ---------- Añadir series de Lector Manga (no hay biblioteca que importar: se eligen de la página abierta) ----------
+// ---------- Añadir varias series desde una lista (Lector Manga, Olympus) ----------
 let lectorFound = [];
+let listSite = null;
+// Webs sin biblioteca que importar: se eligen series de la página abierta.
+const LIST_SITES = {
+  'lector-mangas.lat': { name: 'Lector Manga', scan: scanLectorMangaSeries, read: readLectorMangaSeries, empty: 'Abre el catálogo, una lista o el inicio.' },
+  'olympusxyz.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, empty: 'Abre el archivo de series, los rankings o el inicio.' },
+  'zonaolympus.gettocaboca.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, empty: 'Abre el archivo de series, los rankings o el inicio.' },
+};
 
-async function setupLector() {
+async function setupLector(site) {
+  listSite = site;
   const box = $('#imp');
   box.hidden = false;
   box.innerHTML = '<div class="sugg"><b>Series de esta página</b><div id="lm" class="small muted">Buscando series…</div></div>';
   const lm = $('#lm');
   try {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanLectorMangaSeries });
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: site.scan });
     lectorFound = result || [];
   } catch (e) { lm.className = 'small err'; lm.textContent = `No se pudo leer la página: ${e.message}`; return; }
-  if (!lectorFound.length) { lm.textContent = 'No hay series en esta página. Abre el catálogo, una lista o el inicio.'; return; }
+  if (!lectorFound.length) { lm.textContent = `No hay series en esta página. ${site.empty}`; return; }
   lm.className = 'small';
   lm.innerHTML = `<p class="muted">${lectorFound.length} series. Marca las que quieras seguir; se añaden con su portada y su último capítulo.</p>
     <div class="row"><a href="#" id="lm-all">Todas</a> · <a href="#" id="lm-none">Ninguna</a></div>
@@ -197,7 +206,7 @@ async function runLector() {
     for (let i = 0; i < picked.length; i += 8) {
       const part = picked.slice(i, i + 8);
       say(`Leyendo series… ${i} de ${picked.length}`);
-      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readLectorMangaSeries, args: [part.map((x) => x.slug)] });
+      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: listSite.read, args: [part.map((x) => x.slug)] });
       const ok = [];
       for (const r of result || []) {
         if (r.error) { total.failed.push({ title: part.find((x) => x.slug === r.slug)?.title || r.slug, error: r.error }); continue; }
