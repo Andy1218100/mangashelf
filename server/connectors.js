@@ -112,9 +112,50 @@ async function lectorManga(url) {
   return d;
 }
 
+// ---------- Olympus Scanlation (olympusxyz.com) ----------
+// Web Nuxt: el HTML solo trae el primer capítulo y el resto llega por /api/series/<serie>[/chapters].
+// En la URL la serie lleva el prefijo «comic-» y la API usa el identificador sin él.
+//   /series/comic-<serie>                    página de la serie
+//   /series/comic-<serie>/capitulo/<n>       página de un capítulo (n puede ser 30.2)
+// El sitio cambia de dominio según la página (olympusxyz.com y zonaolympus.gettocaboca.com sirven lo mismo).
+const OLY_HOSTS = new Set(['olympusxyz.com', 'www.olympusxyz.com', 'zonaolympus.gettocaboca.com']);
+const OLY_SITE = 'https://olympusxyz.com';
+
+function olympusSlug(u) {
+  if (!OLY_HOSTS.has(u.hostname.toLowerCase())) return null;
+  const [kind, id] = u.pathname.split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+  return kind === 'series' && id && /^comic-[\w.-]+$/.test(id) ? id.slice(6) : null;
+}
+
+// Une la ficha de la serie y la primera página de capítulos (los más nuevos primero) en { title, cover, latest, latestUrl }.
+function parseOlympus(slug, series, chapters) {
+  const d = series?.data;
+  const list = (Array.isArray(chapters?.data) ? chapters.data : [])
+    .map((c) => ({ n: num(c?.name), name: String(c?.name ?? '') }))
+    .filter((c) => c.n !== null);
+  const last = list.reduce((b, c) => (!b || c.n > b.n ? c : b), null);
+  const base = `${OLY_SITE}/series/comic-${encodeURIComponent(slug)}`;
+  return {
+    title: String(d?.name || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+    cover: typeof d?.cover === 'string' && /^https?:\/\//.test(d.cover) ? d.cover : null,
+    latest: last ? last.n : null,
+    latestUrl: last ? `${base}/capitulo/${encodeURIComponent(last.name)}` : base,
+  };
+}
+
+async function olympus(url) {
+  const slug = olympusSlug(new URL(url));
+  const api = `${OLY_SITE}/api/series/${encodeURIComponent(slug)}`;
+  const series = await getJson(api);
+  if (!series?.data?.name) throw httpError(502, 'Olympus no devolvió datos de esa serie');
+  const chapters = await getJson(`${api}/chapters?page=1&direction=desc&type=comic`);
+  return parseOlympus(slug, series, chapters);
+}
+
 const CONNECTORS = [
   { name: 'ManhwaWeb', matches: (u) => manhwawebId(u) !== null, fetch: manhwaweb },
   { name: 'Lector Manga', matches: (u) => lectorSlug(u) !== null, fetch: lectorManga },
+  { name: 'Olympus', matches: (u) => olympusSlug(u) !== null, fetch: olympus },
 ];
 
 // Conector que atiende esta URL, o null. Se ofrece una API pequeña para que sea fácil añadir más webs.
@@ -124,4 +165,4 @@ function find(url) {
   return CONNECTORS.find((c) => c.matches(u)) || null;
 }
 
-module.exports = { find, manhwawebId, lectorSlug, parseLectorSeries };
+module.exports = { find, manhwawebId, lectorSlug, parseLectorSeries, olympusSlug, parseOlympus };
