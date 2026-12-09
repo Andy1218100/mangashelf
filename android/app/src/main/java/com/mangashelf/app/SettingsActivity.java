@@ -24,6 +24,7 @@ public class SettingsActivity extends Activity {
     private CheckBox adblock;
     private CheckBox redirects;
     private TextView msg;
+    private TextView lists;
 
     private int dp(int v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
@@ -76,13 +77,13 @@ public class SettingsActivity extends Activity {
         col.addView(token);
 
         adblock = new CheckBox(this);
-        adblock.setText("Bloquear anuncios");
+        adblock.setText("Bloquear anuncios (listas de EasyList y uBlock Origin)");
         adblock.setTextColor(Color.parseColor("#e8e8ee"));
         adblock.setChecked(prefs.adblock());
         col.addView(adblock);
 
         redirects = new CheckBox(this);
-        redirects.setText("Bloquear redirecciones que no empiezas tú");
+        redirects.setText("Bloquear ventanas emergentes y redirecciones que no empiezas tú");
         redirects.setTextColor(Color.parseColor("#e8e8ee"));
         redirects.setChecked(prefs.noRedirects());
         col.addView(redirects);
@@ -108,6 +109,21 @@ public class SettingsActivity extends Activity {
         row.addView(test);
         row.addView(save);
         col.addView(row);
+
+        lists = new TextView(this);
+        lists.setTextColor(Color.parseColor("#9a9aa6"));
+        lists.setTextSize(13);
+        lists.setPadding(0, dp(22), 0, dp(4));
+        lists.setText(AdBlock.status());
+        col.addView(lists);
+        Button upd = new Button(this);
+        upd.setText("Actualizar listas de bloqueo");
+        upd.setAllCaps(false);
+        upd.setOnClickListener(v -> {
+            lists.setText("Actualizando listas…");
+            AdBlock.update(this, true, () -> runOnUiThread(() -> lists.setText(AdBlock.status())));
+        });
+        col.addView(upd);
 
         msg = new TextView(this);
         msg.setTextColor(Color.parseColor("#e8e8ee"));

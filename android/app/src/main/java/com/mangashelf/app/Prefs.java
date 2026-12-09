@@ -3,6 +3,9 @@ package com.mangashelf.app;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /** Ajustes guardados en el teléfono: dirección del servidor, token y opciones de bloqueo. */
 final class Prefs {
     private final SharedPreferences sp;
@@ -18,6 +21,21 @@ final class Prefs {
     String extraBlock() { return sp.getString("extraBlock", ""); }
     String lastUrl() { return sp.getString("lastUrl", ""); }
     boolean configured() { return !server().isEmpty() && !token().isEmpty(); }
+
+    /** ¿Está desactivado el bloqueo en este sitio? (como el interruptor de Shields de Brave) */
+    boolean siteOff(String host) {
+        return host != null && !host.isEmpty() && sp.getStringSet("siteOff", new HashSet<>()).contains(FilterEngine.site(host));
+    }
+
+    /** Activa/desactiva el bloqueo en un sitio. Devuelve true si queda desactivado. */
+    boolean toggleSite(String host) {
+        Set<String> s = new HashSet<>(sp.getStringSet("siteOff", new HashSet<>()));
+        String k = FilterEngine.site(host);
+        boolean off = !s.remove(k);
+        if (off) s.add(k);
+        sp.edit().putStringSet("siteOff", s).apply();
+        return off;
+    }
 
     void saveLastUrl(String url) { sp.edit().putString("lastUrl", url).apply(); }
 

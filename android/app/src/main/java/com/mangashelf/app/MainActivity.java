@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
     private String commonJs = "";
     private long userNavAt = 0;
     private String lastFinished = "";
+    private volatile String pageHost = "";
     private Runnable statusHide;
 
     private String pendingNonce;
@@ -262,6 +263,12 @@ public class MainActivity extends Activity {
                     break;
                 }
                 case 4: startActivity(new Intent(this, SettingsActivity.class)); break;
+                case 5: {
+                    boolean off = prefs.toggleSite(pageHost);
+                    flash(off ? "Bloqueo desactivado en " + pageHost : "Bloqueo activado en " + pageHost);
+                    web.reload();
+                    break;
+                }
                 default: break;
             }
             return true;
@@ -342,13 +349,18 @@ public class MainActivity extends Activity {
                 String url = r.getUrl().toString();
                 if (!url.startsWith("http://") && !url.startsWith("https://")) return true; // sin abrir otras apps
                 if (r.isForMainFrame()) {
+                    // Como Brave: el destino de una redirección o de un enlace no puede estar en las listas de anuncios.
+                    if (shieldsOn(pageHost) && AdBlock.blockedPopup(url, pageHost)) {
+                        notePopup(url);
+                        return true;
+                    }
                     if (r.hasGesture()) {
                         userNavAt = SystemClock.uptimeMillis();
                     } else if (prefs.noRedirects() && !r.isRedirect()
                             && SystemClock.uptimeMillis() - userNavAt > 4000) {
                         String cur = v.getUrl();
                         if (cur != null && !site(cur).equals(site(url))) {
-                            flash("Redirección bloqueada: " + Uri.parse(url).getHost());
+                            notePopup(url);
                             return true;
                         }
                     }
@@ -358,7 +370,7 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-                if (prefs.adblock() && AdBlock.blocked(r.getUrl())) {
+                if (!r.isForMainFrame() && shieldsOn(pageHost) && AdBlock.blocked(r.getUrl(), pageHost)) {
                     return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
                 }
                 return null;
@@ -366,6 +378,7 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView v, String url, android.graphics.Bitmap icon) {
+                pageHost = hostOf(url);
                 urlBox.setText(url);
                 bar.setProgress(5);
                 bar.setVisibility(View.VISIBLE);
@@ -376,11 +389,14 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 bar.setVisibility(View.GONE);
                 lastFinished = url;
+                applyCosmetics(url);
+                ui.postDelayed(() -> applyCosmetics(url), 2500); // elementos que la web añade tarde
                 maybeTrack(url, 1500);
             }
 
             @Override
             public void doUpdateVisitedHistory(WebView v, String url, boolean isReload) {
+                pageHost = hostOf(url);
                 if (!urlBox.hasFocus()) urlBox.setText(url);
                 // Webs de una sola página que cambian de capítulo sin recargar.
                 if (url != null && !url.equals(lastFinished)) maybeTrack(url, 2500);
@@ -395,24 +411,94 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onCreateWindow(WebView v, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                if (!isUserGesture) return false; // ventanas emergentes sin que toques nada: fuera
-                // Enlaces con target=_blank que sí tocaste: se abren en esta misma pestaña.
+                if (!isUserGesture && prefs.noRedirects()) return false; // ventana emergente sin que toques nada: fuera
+                // El destino se averigua en una vista oculta que no carga nada, y luego se decide (como hace Brave).
+                final boolean[] decided = {false};
                 WebView tmp = new WebView(MainActivity.this);
                 tmp.setWebViewClient(new WebViewClient() {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) {
-                        String u = r.getUrl().toString();
-                        if (u.startsWith("http://") || u.startsWith("https://")) load(u);
-                        x.destroy();
+                        popupTarget(x, r.getUrl().toString(), decided);
                         return true;
                     }
+
+                    @Override
+                    public WebResourceResponse shouldInterceptRequest(WebView x, WebResourceRequest r) {
+                        if (r.isForMainFrame()) {
+                            String u = r.getUrl().toString();
+                            ui.post(() -> popupTarget(x, u, decided));
+                        }
+                        return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
+                    }
                 });
+                ui.postDelayed(() -> destroyQuietly(tmp), 15000);
                 WebView.WebViewTransport t = (WebView.WebViewTransport) resultMsg.obj;
                 t.setWebView(tmp);
                 resultMsg.sendToTarget();
                 return true;
             }
         });
+    }
+
+    // ---------------------------------------------------------------- bloqueo (estilo Brave Shields)
+
+    private static String hostOf(String url) {
+        try {
+            String h = Uri.parse(url).getHost();
+            return h == null ? "" : h.toLowerCase();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** ¿Está activo el bloqueo para la página actual? (ajuste general + interruptor por sitio) */
+    private boolean shieldsOn(String host) {
+        return prefs.adblock() && !prefs.siteOff(host);
+    }
+
+    private void destroyQuietly(WebView w) {
+        try {
+            w.stopLoading();
+            w.destroy();
+        } catch (Exception ignored) { }
+    }
+
+    /** Una ventana emergente quiere abrir {@code url}: se abre solo si es del mismo sitio y no está en las listas. */
+    private void popupTarget(WebView tmp, String url, boolean[] decided) {
+        if (decided[0] || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+        decided[0] = true;
+        ui.post(() -> destroyQuietly(tmp));
+        String opener = pageHost;
+        if (shieldsOn(opener) && AdBlock.blockedPopup(url, opener)) {
+            notePopup(url);
+        } else if (site(url).equals(site(web.getUrl() == null ? "" : web.getUrl())) || !prefs.noRedirects()) {
+            load(url); // enlace normal con target=_blank del mismo sitio
+        } else {
+            notePopup(url);
+        }
+    }
+
+    private void notePopup(String url) {
+        String host = hostOf(url);
+        ui.post(() -> showStatus("Ventana o redirección bloqueada: " + host, "Abrir", () -> {
+            hideStatus();
+            userNavAt = SystemClock.uptimeMillis();
+            web.loadUrl(url);
+        }, 7000));
+    }
+
+    /** Oculta con CSS los elementos que las listas marcan como anuncios en esta página. */
+    private void applyCosmetics(String url) {
+        String host = hostOf(url);
+        if (host.isEmpty() || !shieldsOn(host) || host.equals(hostOf(prefs.server()))) return;
+        List<String> sels = AdBlock.cosmetic(host);
+        if (sels.isEmpty()) return;
+        JSONArray arr = new JSONArray();
+        for (String x : sels) arr.put(x);
+        web.evaluateJavascript("(function(sels){try{var ok=[];for(var i=0;i<sels.length;i++){try{document.querySelector(sels[i]);ok.push(sels[i]);}catch(e){}}"
+                + "var css='';for(var j=0;j<ok.length;j+=40){css+=ok.slice(j,j+40).join(',')+'{display:none!important}\\n';}"
+                + "var st=document.getElementById('__ms_cosm')||document.createElement('style');st.id='__ms_cosm';st.textContent=css;"
+                + "(document.head||document.documentElement).appendChild(st);}catch(e){}})(" + arr + ")", null);
     }
 
     // ---------------------------------------------------------------- seguimiento
