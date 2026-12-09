@@ -125,3 +125,4 @@ Un navegador con seguimiento para el teléfono (carpeta `android/`). Abre las we
 - **Anuncios:** bloquea dominios de anuncios (lista en `android/app/src/main/assets/blocklist.txt`, más los que añadas en Ajustes), ventanas emergentes y redirecciones que no empiezas tú. Es un bloqueo sencillo, no el de Brave.
 - **Compartir:** también acepta enlaces compartidos desde otras apps.
 - La detección vive en `extension/common.js`; la app la copia al compilar, así que mejorar la extensión mejora la app.
+- **Cuenta de ManhwaWeb con Google:** Google no permite iniciar sesión dentro de apps con navegador propio, así que en el PC abre manhwaweb.com con tu sesión, pulsa en la extensión **Enviar mi sesión a la app** y en la app ⋮ → **Recoger sesión de ManhwaWeb**. El servidor guarda el token solo en memoria, 15 minutos y para una única recogida. Después puedes usar ⋮ → **Importar mi biblioteca de ManhwaWeb** desde el teléfono.
