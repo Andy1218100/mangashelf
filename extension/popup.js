@@ -115,6 +115,7 @@ const LIST_NAME = { siguiendo: 'Siguiendo', pendiente: 'Pendiente', finalizado: 
 function setupImport() {
   let host = '';
   try { host = new URL(tab.url).hostname.toLowerCase(); } catch { return; }
+  if (host === 'lector-mangas.lat' || host === 'www.lector-mangas.lat') return setupLector();
   if (host !== 'manhwaweb.com' && host !== 'www.manhwaweb.com') return;
   const box = $('#imp');
   box.hidden = false;
@@ -149,6 +150,69 @@ async function runImport() {
     msg.innerHTML = `Listo: ${total.created} importadas, ${total.skipped} ya estaban${total.failed.length ? `, ${total.failed.length} con error` : ''}.<br><span class="muted">${esc(detail)}</span>`
       + (total.failed.length ? `<ul class="hints">${total.failed.slice(0, 5).map((f) => `<li>${esc(f.title)}: ${esc(f.error)}</li>`).join('')}</ul>` : '');
     btn.textContent = 'Importar de nuevo';
+  } catch (e) { say(e.message || String(e), 'err'); }
+  btn.disabled = false;
+}
+
+// ---------- Añadir series de Lector Manga (no hay biblioteca que importar: se eligen de la página abierta) ----------
+let lectorFound = [];
+
+async function setupLector() {
+  const box = $('#imp');
+  box.hidden = false;
+  box.innerHTML = '<div class="sugg"><b>Series de esta página</b><div id="lm" class="small muted">Buscando series…</div></div>';
+  const lm = $('#lm');
+  try {
+    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: scanLectorMangaSeries });
+    lectorFound = result || [];
+  } catch (e) { lm.className = 'small err'; lm.textContent = `No se pudo leer la página: ${e.message}`; return; }
+  if (!lectorFound.length) { lm.textContent = 'No hay series en esta página. Abre el catálogo, una lista o el inicio.'; return; }
+  lm.className = 'small';
+  lm.innerHTML = `<p class="muted">${lectorFound.length} series. Marca las que quieras seguir; se añaden con su portada y su último capítulo.</p>
+    <div class="row"><a href="#" id="lm-all">Todas</a> · <a href="#" id="lm-none">Ninguna</a></div>
+    <div id="lm-list" style="max-height:170px;overflow:auto;margin:6px 0">${lectorFound.map((x, i) => `<label class="check" style="display:block"><input type="checkbox" data-i="${i}" checked> ${esc(x.title)}</label>`).join('')}</div>
+    <label class="check"><input type="checkbox" id="lm-read" checked> Dejarlas al día (sin pendientes)</label>
+    <p class="muted" style="margin:2px 0 6px">Si lo desmarcas, empiezan «sin leer» y verás todos sus capítulos como nuevos.</p>
+    <button id="lm-go">Añadir a MangaShelf</button><div id="lm-msg" class="small"></div>`;
+  const boxes = () => [...lm.querySelectorAll('#lm-list input')];
+  const count = () => { const n = boxes().filter((b) => b.checked).length; $('#lm-go').textContent = n ? `Añadir ${n} serie${n === 1 ? '' : 's'}` : 'Elige alguna serie'; $('#lm-go').disabled = !n; };
+  lm.addEventListener('change', count);
+  $('#lm-all').onclick = (e) => { e.preventDefault(); boxes().forEach((b) => { b.checked = true; }); count(); };
+  $('#lm-none').onclick = (e) => { e.preventDefault(); boxes().forEach((b) => { b.checked = false; }); count(); };
+  $('#lm-go').onclick = runLector;
+  count();
+}
+
+async function runLector() {
+  const btn = $('#lm-go');
+  const msg = $('#lm-msg');
+  const say = (text, cls = '') => { msg.className = `small ${cls}`; msg.textContent = text; };
+  const picked = [...document.querySelectorAll('#lm-list input')].filter((b) => b.checked).map((b) => lectorFound[Number(b.dataset.i)]);
+  if (!picked.length) return;
+  const upToDate = $('#lm-read').checked;
+  btn.disabled = true;
+  const total = { created: 0, skipped: 0, failed: [] };
+  try {
+    // De 8 en 8: cada una abre la página de la serie en tu navegador, con una pausa para no saturar la web.
+    for (let i = 0; i < picked.length; i += 8) {
+      const part = picked.slice(i, i + 8);
+      say(`Leyendo series… ${i} de ${picked.length}`);
+      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: readLectorMangaSeries, args: [part.map((x) => x.slug)] });
+      const ok = [];
+      for (const r of result || []) {
+        if (r.error) { total.failed.push({ title: part.find((x) => x.slug === r.slug)?.title || r.slug, error: r.error }); continue; }
+        ok.push({ url: r.url, title: r.title || part.find((x) => x.slug === r.slug)?.title, cover: r.cover, latest: r.latest, latestUrl: r.latestUrl, read: upToDate ? r.latest : null });
+      }
+      if (ok.length) {
+        const r = await apiCall('/bulk', { items: ok });
+        total.created += r.created;
+        total.skipped += r.skipped;
+        total.failed.push(...r.failed);
+      }
+    }
+    msg.className = 'small ok';
+    msg.innerHTML = `Listo: ${total.created} añadidas, ${total.skipped} ya estaban${total.failed.length ? `, ${total.failed.length} con error` : ''}.`
+      + (total.failed.length ? `<ul class="hints">${total.failed.slice(0, 5).map((f) => `<li>${esc(f.title)}: ${esc(f.error)}</li>`).join('')}</ul>` : '');
   } catch (e) { say(e.message || String(e), 'err'); }
   btn.disabled = false;
 }

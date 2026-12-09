@@ -196,6 +196,7 @@ on('GET', '/api/ext/series', 'ext', ({ user }) => shelf.seriesOf(user.id)
   .map((s) => ({ id: s.id, title: s.title, hosts: s.links.map((l) => l.host) }))
   .sort((a, b) => a.title.localeCompare(b.title)));
 on('POST', '/api/ext/assign', 'ext', ({ user, body }) => shelf.assign(user.id, body));
+on('POST', '/api/ext/bulk', 'ext', ({ user, body }) => shelf.importSeries(user.id, body.items));
 on('POST', '/api/ext/import', 'ext', ({ user, body }) => shelf.importManhwaweb(user.id, body.items));
 on('POST', '/api/ext/add', 'ext', ({ user, body }) => {
   const data = { url: need(body.url, 'url'), latest: body.latest, latestUrl: body.latestUrl, cover: body.cover, via: 'ext' };

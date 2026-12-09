@@ -51,8 +51,70 @@ async function manhwaweb(url) {
   };
 }
 
+// ---------- Lector Manga (lector-mangas.lat) ----------
+// El HTML ya trae los datos: el JSON-LD de la serie da título y portada, y los enlaces
+// /comics/<serie>/capitulo-<n> dan todos los capítulos. (El JSON-LD solo lista los 50 más recientes y por eso
+// el último capítulo se saca de los enlaces.)
+//   /comics/<serie>                 página de la serie
+//   /comics/<serie>/capitulo-<n>    página de un capítulo (n puede llevar decimales: 90.5)
+const LM_HOSTS = new Set(['lector-mangas.lat', 'www.lector-mangas.lat']);
+
+function lectorSlug(u) {
+  if (!LM_HOSTS.has(u.hostname.toLowerCase())) return null;
+  const [kind, slug] = u.pathname.split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+  return kind === 'comics' && slug ? slug : null;
+}
+
+const decodeEntities = (t) => t.replace(/&(amp|lt|gt|quot|#39|#x27);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", '#x27': "'" }[e]));
+
+// Lee título, portada y último capítulo del HTML de la página de una serie.
+function parseLectorSeries(html, slug) {
+  let title = '';
+  let cover = null;
+  let isSeries = false;
+  for (const m of html.matchAll(/<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/g)) {
+    let data;
+    try { data = JSON.parse(m[1]); } catch { continue; }
+    for (const x of (Array.isArray(data) ? data : data['@graph'] || [data])) {
+      if ([].concat(x?.['@type'] || []).includes('ComicSeries')) {
+        isSeries = true;
+        title = title || String(x.name || '');
+        cover = cover || (typeof x.image === 'string' ? x.image : null);
+      }
+    }
+  }
+  if (!title) {
+    const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']*)["']/);
+    title = og ? decodeEntities(og[1]).replace(/\s*[-|]\s*Leer online.*$/i, '') : '';
+  }
+  if (!cover) {
+    const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']*)["']/);
+    cover = og ? decodeEntities(og[1]) : null;
+  }
+  const re = new RegExp(`/comics/${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/capitulo-(\\d+(?:\\.\\d+)?)(?=["'#?/\\s])`, 'g');
+  let latest = null;
+  for (const m of html.matchAll(re)) { const n = Number(m[1]); if (latest === null || n > latest) latest = n; }
+  return {
+    isSeries,
+    title: title.replace(/\s+/g, ' ').trim().slice(0, 200),
+    cover: cover && /^https?:\/\//.test(cover) ? cover : null,
+    latest,
+    latestUrl: latest === null ? `https://lector-mangas.lat/comics/${encodeURIComponent(slug)}` : `https://lector-mangas.lat/comics/${encodeURIComponent(slug)}/capitulo-${latest}`,
+  };
+}
+
+async function lectorManga(url) {
+  const slug = lectorSlug(new URL(url));
+  const page = await fetchPage(`https://lector-mangas.lat/comics/${encodeURIComponent(slug)}`);
+  const d = parseLectorSeries(page.html, slug);
+  // Un identificador que no existe devuelve la portada genérica del sitio (HTTP 200): sin serie ni capítulos, es un error.
+  if (!d.isSeries && d.latest === null) throw httpError(502, 'Lector Manga no devolvió datos de esa serie');
+  return d;
+}
+
 const CONNECTORS = [
   { name: 'ManhwaWeb', matches: (u) => manhwawebId(u) !== null, fetch: manhwaweb },
+  { name: 'Lector Manga', matches: (u) => lectorSlug(u) !== null, fetch: lectorManga },
 ];
 
 // Conector que atiende esta URL, o null. Se ofrece una API pequeña para que sea fácil añadir más webs.
@@ -62,4 +124,4 @@ function find(url) {
   return CONNECTORS.find((c) => c.matches(u)) || null;
 }
 
-module.exports = { find, manhwawebId };
+module.exports = { find, manhwawebId, lectorSlug, parseLectorSeries };
