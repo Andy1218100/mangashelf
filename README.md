@@ -113,3 +113,15 @@ extension/        extensión de navegador (Manifest V3)
 - Las webs con protección antibots o que cargan los capítulos con JavaScript no se pueden leer desde el servidor; solo con la extensión o a mano.
 - La extensión solo se ha probado como paquete válido de Chrome (Manifest V3) y su detección en una página simulada; no se ha probado el popup ni el seguimiento automático en un navegador real. No funciona en Firefox.
 - No hay recuperación de contraseña por correo: un administrador puede ponerte una nueva.
+
+## App Android
+
+Un navegador con seguimiento para el teléfono (carpeta `android/`). Abre las webs de lectura dentro de la app, reconoce el capítulo con el mismo `detectPage` de la extensión y se lo cuenta a tu servidor (`/api/ext/report`), así que ya no marcas nada a mano. Solo lee metadatos; nunca descarga capítulos.
+
+- **Instalar:** descarga `MangaShelf.apk` de la release [android-latest](../../releases/tag/android-latest) (la compila GitHub Actions en cada cambio de `android/` o de `extension/common.js`) y ábrelo en el teléfono; Android pedirá permitir instalar desde el navegador. El APK usa siempre la misma clave, así que se instala encima de la versión anterior.
+- **Configurar:** Ajustes → dirección del servidor y el mismo token que usa la extensión → *Probar conexión*. El servidor puede ser http (red local, Tailscale) o https.
+- **Uso:** el menú ⋮ → *Mi biblioteca* abre la web de MangaShelf; sus botones «Leer» se abren en la misma app. Al entrar a un capítulo aparece «✓ leído hasta el cap. N». Si la página no está en tu biblioteca, la barra de abajo ofrece **Añadir** (series) o asignar el capítulo a una serie que ya tengas en esa web.
+- **Añadir varias series:** en el catálogo de Lector Manga u Olympus, ⋮ → *Añadir varias series de esta página*.
+- **Anuncios:** bloquea dominios de anuncios (lista en `android/app/src/main/assets/blocklist.txt`, más los que añadas en Ajustes), ventanas emergentes y redirecciones que no empiezas tú. Es un bloqueo sencillo, no el de Brave.
+- **Compartir:** también acepta enlaces compartidos desde otras apps.
+- La detección vive en `extension/common.js`; la app la copia al compilar, así que mejorar la extensión mejora la app.
