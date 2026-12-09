@@ -122,22 +122,8 @@ function setupImport() {
   box.hidden = false;
   box.innerHTML = `<div class="sugg"><b>Tu biblioteca de ManhwaWeb</b>
     <p class="small muted">Trae a MangaShelf todo lo que sigues allí, con tu capítulo y la portada. Lo que ya tengas aquí no se toca.</p>
-    <button id="imp-go">Importar mi biblioteca</button><div id="imp-msg" class="small"></div>
-    <p class="small muted" style="margin-top:10px">¿Entras con Google y la app del teléfono no te deja iniciar sesión? Envía tu sesión: la app la recoge una sola vez (caduca en 15 minutos).</p>
-    <button id="imp-app">Enviar mi sesión a la app</button><div id="imp-app-msg" class="small"></div></div>`;
+    <button id="imp-go">Importar mi biblioteca</button><div id="imp-msg" class="small"></div></div>`;
   $('#imp-go').onclick = runImport;
-  $('#imp-app').onclick = sendSessionToApp;
-}
-
-async function sendSessionToApp() {
-  const msg = $('#imp-app-msg');
-  const say = (text, cls = '') => { msg.className = `small ${cls}`; msg.textContent = text; };
-  try {
-    const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => localStorage.getItem('tokenCommers') });
-    if (!result) throw new Error('No has iniciado sesión en ManhwaWeb. Inicia sesión en esta web y vuelve a intentarlo.');
-    await apiCall('/handoff', { key: 'manhwaweb', value: result });
-    say('Listo. En la app: ⋮ → «Recoger sesión de ManhwaWeb».', 'ok');
-  } catch (e) { say(e.message || String(e), 'err'); }
 }
 
 async function runImport() {

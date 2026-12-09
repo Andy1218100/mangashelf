@@ -76,7 +76,6 @@ public class MainActivity extends Activity {
     private String commonJs = "";
     private long userNavAt = 0;
     private String lastFinished = "";
-    private Runnable afterLoad;
     private Runnable statusHide;
 
     private String pendingNonce;
@@ -247,20 +246,10 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
-    private static boolean isManhwaweb(String host) {
-        return host != null && (host.equals("manhwaweb.com") || host.equals("www.manhwaweb.com"));
-    }
-
     private void showMenu(View anchor) {
         PopupMenu m = new PopupMenu(this, anchor);
-        String cu = web.getUrl();
-        boolean mw = cu != null && isManhwaweb(Uri.parse(cu).getHost());
         m.getMenu().add(0, 1, 0, "Mi biblioteca");
         m.getMenu().add(0, 2, 1, "Añadir varias series de esta página");
-        if (mw) {
-            m.getMenu().add(0, 5, 2, "Recoger sesión de ManhwaWeb");
-            m.getMenu().add(0, 6, 3, "Importar mi biblioteca de ManhwaWeb");
-        }
         m.getMenu().add(0, 3, 4, "Abrir en otro navegador");
         m.getMenu().add(0, 4, 5, "Ajustes");
         m.setOnMenuItemClickListener(it -> {
@@ -273,8 +262,6 @@ public class MainActivity extends Activity {
                     break;
                 }
                 case 4: startActivity(new Intent(this, SettingsActivity.class)); break;
-                case 5: pickSession(); break;
-                case 6: importManhwaweb(); break;
                 default: break;
             }
             return true;
@@ -389,20 +376,12 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 bar.setVisibility(View.GONE);
                 lastFinished = url;
-                if (afterLoad != null && isManhwaweb(Uri.parse(url).getHost())) {
-                    Runnable r = afterLoad;
-                    afterLoad = null;
-                    r.run();
-                }
                 maybeTrack(url, 1500);
             }
 
             @Override
             public void doUpdateVisitedHistory(WebView v, String url, boolean isReload) {
                 if (!urlBox.hasFocus()) urlBox.setText(url);
-                if (url != null && isManhwaweb(Uri.parse(url).getHost()) && "/login".equals(Uri.parse(url).getPath())) {
-                    showStatus("¿Entras con Google? Dentro de la app no funciona. Envía tu sesión desde la extensión del PC y usa ⋮ → «Recoger sesión de ManhwaWeb».", null, null, 15000);
-                }
                 // Webs de una sola página que cambian de capítulo sin recargar.
                 if (url != null && !url.equals(lastFinished)) maybeTrack(url, 2500);
             }
@@ -811,99 +790,6 @@ public class MainActivity extends Activity {
                 }
                 ui.post(() -> runBatches(slugs, readFn, atDay, from + 8, totals, failed));
             });
-        });
-    }
-
-    // ---------------------------------------------------------------- ManhwaWeb: sesión e importación
-
-    /** Ejecuta la acción en una página de manhwaweb.com (la abre primero si hace falta: el token vive en su localStorage). */
-    private void onManhwaweb(Runnable action) {
-        String cu = web.getUrl();
-        if (cu != null && isManhwaweb(Uri.parse(cu).getHost())) {
-            action.run();
-        } else {
-            afterLoad = action;
-            load("https://manhwaweb.com");
-        }
-    }
-
-    private void pickSession() {
-        if (!prefs.configured()) { flash("Configura el servidor y el token en Ajustes"); return; }
-        io.execute(() -> {
-            try {
-                String jwt = new JSONObject(Api.call(prefs, "/handoff?key=manhwaweb", null)).optString("value");
-                if (!jwt.matches("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")) throw new Exception("La sesión recibida no es válida");
-                ui.post(() -> onManhwaweb(() -> web.evaluateJavascript(
-                        "(function(){try{localStorage.setItem('tokenCommers','" + jwt + "');return 'ok';}catch(e){return 'error';}})()",
-                        v -> {
-                            if (v != null && v.contains("ok")) {
-                                flash("Sesión de ManhwaWeb lista");
-                                web.reload();
-                            } else {
-                                flash("No se pudo guardar la sesión en la página");
-                            }
-                        })));
-            } catch (Exception e) {
-                ui.post(() -> flash(e.getMessage()));
-            }
-        });
-    }
-
-    private void importManhwaweb() {
-        if (!prefs.configured()) { flash("Configura el servidor y el token en Ajustes"); return; }
-        onManhwaweb(() -> {
-            showStatus("Leyendo tus listas de ManhwaWeb…", null, null, 0);
-            runAsync("var r=await readManhwawebLibrary();MSBridge.done(__n,JSON.stringify(r));", 180000, json -> {
-                JSONObject r = null;
-                try {
-                    if (json != null) r = new JSONObject(json);
-                } catch (JSONException ignored) { }
-                if (r == null || r.has("__error") || r.has("error") || r.optJSONArray("items") == null) {
-                    hideStatus();
-                    String why = r == null ? "No se pudo leer la biblioteca." : r.has("error") ? r.optString("error") : "No se pudo leer la biblioteca.";
-                    new AlertDialog.Builder(this).setTitle("Importar de ManhwaWeb")
-                            .setMessage(why + "\n\nSi no has iniciado sesión: ⋮ → «Recoger sesión de ManhwaWeb».")
-                            .setPositiveButton("Aceptar", null).show();
-                    return;
-                }
-                JSONArray items = r.optJSONArray("items");
-                if (items.length() == 0) {
-                    hideStatus();
-                    flash("Tu biblioteca de ManhwaWeb está vacía.");
-                    return;
-                }
-                sendImport(items, 0, new int[]{0, 0}, new ArrayList<>());
-            });
-        });
-    }
-
-    private void sendImport(JSONArray items, int from, int[] totals, List<String> failed) {
-        if (from >= items.length()) {
-            hideStatus();
-            StringBuilder sb = new StringBuilder(totals[0] + " importadas, " + totals[1] + " ya estaban"
-                    + (failed.isEmpty() ? "." : ", " + failed.size() + " con error."));
-            for (int i = 0; i < Math.min(5, failed.size()); i++) sb.append("\n• ").append(failed.get(i));
-            new AlertDialog.Builder(this).setTitle("Listo").setMessage(sb.toString()).setPositiveButton("Aceptar", null).show();
-            return;
-        }
-        showStatus("Enviando a MangaShelf… " + Math.min(from + 100, items.length()) + " de " + items.length(), null, null, 0);
-        JSONArray part = new JSONArray();
-        for (int i = from; i < Math.min(from + 100, items.length()); i++) part.put(items.opt(i));
-        io.execute(() -> {
-            try {
-                JSONObject body = new JSONObject();
-                body.put("items", part);
-                JSONObject res = new JSONObject(Api.call(prefs, "/import", body.toString()));
-                totals[0] += res.optInt("created");
-                totals[1] += res.optInt("skipped");
-                JSONArray f = res.optJSONArray("failed");
-                for (int i = 0; f != null && i < f.length(); i++) {
-                    failed.add(f.optJSONObject(i).optString("title") + ": " + f.optJSONObject(i).optString("error"));
-                }
-            } catch (Exception e) {
-                failed.add(e.getMessage());
-            }
-            ui.post(() -> sendImport(items, from + 100, totals, failed));
         });
     }
 }

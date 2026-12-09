@@ -474,31 +474,6 @@ function importSeries(uid, items) {
   return out;
 }
 
-// ---------- Traspaso de sesión (extensión → app) ----------
-// La extensión deja aquí, unos minutos, el token de sesión de una web (por ejemplo ManhwaWeb) y la app lo recoge UNA vez.
-// Solo vive en memoria (no se guarda en disco) y se borra al recogerlo o al caducar.
-const HANDOFF = new Map();
-const HANDOFF_TTL = 15 * 60 * 1000;
-const HANDOFF_KEYS = { manhwaweb: /^[\w-]{8,2000}\.[\w-]{8,2000}\.[\w-]{8,2000}$/ };
-
-function putHandoff(uid, key, value) {
-  const re = HANDOFF_KEYS[key];
-  if (!re) throw httpError(400, 'Traspaso no admitido');
-  if (typeof value !== 'string' || !re.test(value)) throw httpError(400, 'El token no tiene el formato esperado');
-  for (const [k, v] of HANDOFF) if (Date.now() - v.at > HANDOFF_TTL) HANDOFF.delete(k);
-  HANDOFF.set(`${uid}:${key}`, { value, at: Date.now() });
-  return { ok: true, minutes: HANDOFF_TTL / 60000 };
-}
-
-function takeHandoff(uid, key) {
-  if (!HANDOFF_KEYS[key]) throw httpError(400, 'Traspaso no admitido');
-  const k = `${uid}:${key}`;
-  const h = HANDOFF.get(k);
-  HANDOFF.delete(k);
-  if (!h || Date.now() - h.at > HANDOFF_TTL) throw httpError(404, 'No hay ninguna sesión enviada. En la extensión (en tu PC) pulsa «Enviar mi sesión a la app» y vuelve a intentarlo en 15 minutos.');
-  return { value: h.value };
-}
-
 // ---------- Novedades ----------
 function eventsOf(uid, limit = 200) {
   const out = [];
@@ -597,5 +572,5 @@ const countOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).l
 module.exports = {
   STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, downloadCovers, coverStatus, addLink, updateLink, removeLink, checkSeries, checkOneLink, preview,
   listSites, updateSite, deleteSite, testSite, diagnoseUrl, ruleFor, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
-  deleteUserData, countOf, ownSeries, view, importManhwaweb, importSeries, putHandoff, takeHandoff,
+  deleteUserData, countOf, ownSeries, view, importManhwaweb, importSeries,
 };
