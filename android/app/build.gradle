@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.mangashelf.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.mangashelf.app'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    // Clave fija incluida en el repositorio: así cada compilación se instala encima de la anterior sin desinstalar.
+    // Es una app de uso personal; no es una clave para publicar en Play Store.
+    signingConfigs {
+        shared {
+            storeFile file('../debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+    sourceSets {
+        main {
+            // detect.js se copia de la extensión en cada compilación: una sola fuente para detectar capítulos.
+            assets.srcDir(layout.buildDirectory.dir('generated/assets').get().asFile)
+        }
+    }
+}
+
+tasks.register('copyDetect', Copy) {
+    from(file('../../extension/common.js')) {
+        rename { 'detect.js' }
+    }
+    into(layout.buildDirectory.dir('generated/assets'))
+}
+tasks.named('preBuild') {
+    dependsOn 'copyDetect'
+}
