@@ -113,3 +113,16 @@ extension/        extensión de navegador (Manifest V3)
 - Las webs con protección antibots o que cargan los capítulos con JavaScript no se pueden leer desde el servidor; solo con la extensión o a mano.
 - La extensión solo se ha probado como paquete válido de Chrome (Manifest V3) y su detección en una página simulada; no se ha probado el popup ni el seguimiento automático en un navegador real. No funciona en Firefox.
 - No hay recuperación de contraseña por correo: un administrador puede ponerte una nueva.
+
+## App Android
+
+Un navegador con seguimiento para el teléfono (carpeta `android/`). Abre las webs de lectura dentro de la app, reconoce el capítulo con el mismo `detectPage` de la extensión y se lo cuenta a tu servidor (`/api/ext/report`), así que ya no marcas nada a mano. Solo lee metadatos; nunca descarga capítulos.
+
+- **Instalar:** descarga `MangaShelf.apk` de la release [android-latest](../../releases/tag/android-latest) (la compila GitHub Actions en cada cambio de `android/` o de `extension/common.js`) y ábrelo en el teléfono; Android pedirá permitir instalar desde el navegador. El APK usa siempre la misma clave, así que se instala encima de la versión anterior.
+- **Configurar:** Ajustes → dirección del servidor y el mismo token que usa la extensión → *Probar conexión*. El servidor puede ser http (red local, Tailscale) o https.
+- **Uso:** el menú ⋮ → *Mi biblioteca* abre la web de MangaShelf; sus botones «Leer» se abren en la misma app. Al entrar a un capítulo aparece «✓ leído hasta el cap. N». Si la página no está en tu biblioteca, la barra de abajo ofrece **Añadir** (series) o asignar el capítulo a una serie que ya tengas en esa web.
+- **Añadir varias series:** en el catálogo de Lector Manga u Olympus, ⋮ → *Añadir varias series de esta página*.
+- **Anuncios y ventanas emergentes (al estilo de Brave):** usa las mismas listas públicas que Brave (EasyList, EasyPrivacy y uBlock Origin; unas 55 000 reglas, descargadas la primera vez y renovadas cada 3 días desde GitHub). Se aplican a cada petición de la página y también al **destino** de ventanas emergentes y redirecciones: si está en las listas, no se abre; si es de otro sitio, aparece «Ventana o redirección bloqueada» con un botón **Abrir** por si fue un enlace tuyo. También oculta con CSS los elementos de anuncios (filtros cosméticos). Si un sitio se rompe, ⋮ → *Desactivar bloqueo en este sitio*. Es una versión reducida del motor de Brave (no entiende reglas con expresiones regulares ni de scripts), y los dominios propios se pueden añadir en Ajustes.
+- **Compartir:** también acepta enlaces compartidos desde otras apps.
+- La detección vive en `extension/common.js`; la app la copia al compilar, así que mejorar la extensión mejora la app.
+- **Cuentas:** la app no guarda ni envía tus sesiones; si una web necesita iniciar sesión, hazlo dentro de la app (Google no permite su inicio de sesión en apps con navegador propio, así que con esas cuentas ManhwaWeb no deja entrar; la lectura pública sigue funcionando y la biblioteca se importa desde el PC con la extensión).
