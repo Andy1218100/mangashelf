@@ -94,7 +94,7 @@ function deleteSite(uid, id) {
 // salvo que el usuario haya puesto su propia expresión en el sitio; si no, se analiza el HTML.
 async function inspect(url, site) {
   const c = site?.check === 'regex' ? null : connectors.find(url);
-  if (c) return { ...(await c.fetch(url)), url, connector: c.name };
+  if (c) return { url, ...(await c.fetch(url)), connector: c.name }; // el conector puede devolver un enlace nuevo (url)
   const page = await fetchPage(url);
   return detect(page.html, page.url.href, site);
 }
@@ -349,6 +349,10 @@ async function checkLink(s, l) {
   const site = db.sites[l.siteId];
   try {
     const d = await inspect(l.url, site);
+    // La web cambió el enlace de la serie (p. ej. Olympus): se guarda el vigente si sigue en el mismo sitio.
+    if (d.url && d.url !== l.url) {
+      try { if (hostOf(d.url) === hostOf(l.url)) { l.url = normalizeUrl(d.url).href; l.match = []; } } catch { /* se queda el anterior */ }
+    }
     setLatest(s, l, d.latest, d.latestUrl, 'server');
     if (!s.cover && d.cover) s.cover = d.cover;
     autoCover(s);
@@ -497,16 +501,20 @@ function slugOf(path) {
     .sort((a, b) => b.length - a.length)[0] || null;
 }
 
+// Quita de cada parte de la ruta el sufijo con fecha que algunas webs cambian cada pocos días (Olympus:
+// «/series/comic-rey-usurero-de-murim-20261214-080317027»), para que el enlace viejo y el nuevo coincidan.
+const undated = (p) => p.split('/').map((x) => x.replace(/-\d{8}-\d{6,}$/, '')).join('/');
+
 function matchUrl(uid, url) {
   let host;
   try { host = hostOf(url); } catch { return null; }
-  const page = pathOf(url);
+  const page = undated(pathOf(url));
   let best = null;
   for (const s of Object.values(db.series)) {
     if (s.uid !== uid) continue;
     for (const l of s.links) {
       if (db.sites[l.siteId]?.host !== host) continue;
-      const lp = pathOf(l.url);
+      const lp = undated(pathOf(l.url));
       const slug = slugOf(lp);
       let score = 0;
       if (page === lp) score = 4;
@@ -536,6 +544,10 @@ function applyReport({ s, l, score }, url, body) {
       s.read = chapter; s.readUrl = url; s.readAt = now(); out.changed.push('read');
     }
     if (l.latest === null || chapter > l.latest) { setLatest(s, l, chapter, url, 'ext'); out.changed.push('latest'); }
+  }
+  if (body.kind === 'series' && score >= 3 && pathOf(url) !== pathOf(l.url) && undated(pathOf(url)) === undated(pathOf(l.url))) {
+    l.url = url;
+    out.changed.push('url');
   }
   if (body.kind === 'series' && latest !== null && score >= 3) {
     if (l.latest !== latest) out.changed.push('latest');

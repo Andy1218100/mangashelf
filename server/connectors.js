@@ -143,13 +143,45 @@ function parseOlympus(slug, series, chapters) {
   };
 }
 
+// Olympus cambia el identificador de muchas series cada pocos días: «rey-usurero-de-murim-20261208-080535311» pasa a
+// «rey-usurero-de-murim-20261214-080317027» y el anterior da 404. La parte sin fecha no cambia, así que si el
+// identificador ya no existe se busca el actual en /api/series/list (todas las series con su identificador vigente).
+const OLY_DATED = /-\d{8}-\d{6,}$/;
+const olympusBase = (slug) => String(slug).replace(OLY_DATED, '');
+let olyList = { at: 0, data: null };
+
+async function olympusCurrentSlug(slug) {
+  if (!olyList.data || Date.now() - olyList.at > 30 * 60 * 1000) {
+    const j = await getJson(`${OLY_SITE}/api/series/list`);
+    if (!Array.isArray(j?.data)) throw httpError(502, 'Olympus no devolvió su lista de series');
+    olyList = { at: Date.now(), data: j.data };
+  }
+  const base = olympusBase(slug);
+  const hit = olyList.data.find((x) => typeof x?.slug === 'string' && olympusBase(x.slug) === base);
+  return hit ? hit.slug : null;
+}
+
 async function olympus(url) {
-  const slug = olympusSlug(new URL(url));
-  const api = `${OLY_SITE}/api/series/${encodeURIComponent(slug)}`;
-  const series = await getJson(api);
+  const u = new URL(url);
+  let slug = olympusSlug(u);
+  let page = await fetchPage(`${OLY_SITE}/api/series/${encodeURIComponent(slug)}`, { raw: true });
+  if (page.status === 404) {
+    olyList.at = 0; // la lista en caché también podría estar vieja
+    const current = await olympusCurrentSlug(slug);
+    if (!current || current === slug) throw httpError(404, 'Olympus ya no tiene esa serie (ni con otro enlace)');
+    slug = current;
+    page = await fetchPage(`${OLY_SITE}/api/series/${encodeURIComponent(slug)}`, { raw: true });
+  }
+  if (page.status >= 400) throw httpError(502, `Olympus respondió HTTP ${page.status}`);
+  let series;
+  try { series = JSON.parse(page.html); } catch { throw httpError(502, 'Olympus no devolvió JSON'); }
   if (!series?.data?.name) throw httpError(502, 'Olympus no devolvió datos de esa serie');
-  const chapters = await getJson(`${api}/chapters?page=1&direction=desc&type=comic`);
-  return parseOlympus(slug, series, chapters);
+  const chapters = await getJson(`${OLY_SITE}/api/series/${encodeURIComponent(slug)}/chapters?page=1&direction=desc&type=comic`);
+  const d = parseOlympus(slug, series, chapters);
+  // Enlace vigente de la serie, en el mismo dominio que tenías guardado, para que MangaShelf lo actualice.
+  d.url = `${u.origin}/series/comic-${encodeURIComponent(slug)}`;
+  if (d.latestUrl.startsWith(OLY_SITE)) d.latestUrl = u.origin + d.latestUrl.slice(OLY_SITE.length);
+  return d;
 }
 
 const CONNECTORS = [
@@ -165,4 +197,4 @@ function find(url) {
   return CONNECTORS.find((c) => c.matches(u)) || null;
 }
 
-module.exports = { find, manhwawebId, lectorSlug, parseLectorSeries, olympusSlug, parseOlympus };
+module.exports = { find, manhwawebId, lectorSlug, parseLectorSeries, olympusSlug, parseOlympus, olympusBase };
