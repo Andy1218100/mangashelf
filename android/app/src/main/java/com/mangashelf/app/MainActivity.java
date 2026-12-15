@@ -348,10 +348,6 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String url = r.getUrl().toString();
                 if (!url.startsWith("http://") && !url.startsWith("https://")) return true; // sin abrir otras apps
-                if (r.isForMainFrame() && fromLibrary()) {
-                    userNavAt = SystemClock.uptimeMillis();
-                    return false;
-                }
                 if (r.isForMainFrame()) {
                     // Como Brave: el destino de una redirección o de un enlace no puede estar en las listas de anuncios.
                     if (shieldsOn(pageHost) && AdBlock.blockedPopup(url, pageHost)) {
@@ -363,7 +359,7 @@ public class MainActivity extends Activity {
                     } else if (prefs.noRedirects() && !r.isRedirect()
                             && SystemClock.uptimeMillis() - userNavAt > 4000) {
                         String cur = v.getUrl();
-                        if (cur != null && !sameSite(cur, url)) {
+                        if (cur != null && !site(cur).equals(site(url))) {
                             notePopup(url);
                             return true;
                         }
@@ -415,7 +411,7 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onCreateWindow(WebView v, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                if (!isUserGesture && prefs.noRedirects() && !fromLibrary()) return false; // ventana emergente sin que toques nada: fuera
+                if (!isUserGesture && prefs.noRedirects()) return false; // ventana emergente sin que toques nada: fuera
                 // El destino se averigua en una vista oculta que no carga nada, y luego se decide (como hace Brave).
                 final boolean[] decided = {false};
                 WebView tmp = new WebView(MainActivity.this);
@@ -455,26 +451,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** ¿La página abierta es tu propio MangaShelf? Lo que abres desde ahí (Leer, Abrir…) nunca se bloquea. */
-    private boolean fromLibrary() {
-        String sh = hostOf(prefs.server());
-        return !sh.isEmpty() && sh.equals(pageHost);
-    }
-
-    /** Dominios distintos que son la misma web (Olympus manda a su otro dominio sin que toques nada). */
-    private static final String[][] SAME_SITE = {{"olympusxyz.com", "gettocaboca.com"}};
-
-    private static boolean sameSite(String a, String b) {
-        String sa = site(a), sb = site(b);
-        if (sa.equals(sb)) return true;
-        for (String[] g : SAME_SITE) {
-            boolean ia = false, ib = false;
-            for (String x : g) { ia |= x.equals(sa); ib |= x.equals(sb); }
-            if (ia && ib) return true;
-        }
-        return false;
-    }
-
     /** ¿Está activo el bloqueo para la página actual? (ajuste general + interruptor por sitio) */
     private boolean shieldsOn(String host) {
         return prefs.adblock() && !prefs.siteOff(host);
@@ -493,13 +469,9 @@ public class MainActivity extends Activity {
         decided[0] = true;
         ui.post(() -> destroyQuietly(tmp));
         String opener = pageHost;
-        if (opener.equals(hostOf(prefs.server()))) {
-            load(url); // «Leer» / «Abrir» de tu biblioteca: siempre se abre
-            return;
-        }
         if (shieldsOn(opener) && AdBlock.blockedPopup(url, opener)) {
             notePopup(url);
-        } else if (sameSite(url, web.getUrl() == null ? "" : web.getUrl()) || !prefs.noRedirects()) {
+        } else if (site(url).equals(site(web.getUrl() == null ? "" : web.getUrl())) || !prefs.noRedirects()) {
             load(url); // enlace normal con target=_blank del mismo sitio
         } else {
             notePopup(url);
