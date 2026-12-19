@@ -21,15 +21,16 @@ final class Cleaner {
     private Cleaner() { }
 
     /** Sitios cuyas cookies se conservan (sesiones). */
-    static List<String> keptOrigins(Prefs prefs) {
+    static List<String> keptOrigins(Prefs prefs, String current) {
         List<String> out = new ArrayList<>();
         Uri su = Uri.parse(prefs.server());
         if (su.getHost() != null && !su.getHost().isEmpty()) {
             out.add(su.getScheme() + "://" + su.getHost() + (su.getPort() > 0 ? ":" + su.getPort() : ""));
         }
-        for (String h : new String[]{"olympusxyz.com", "zonaolympus.gettocaboca.com", "manhwaweb.com", "api.manhwaweb.com", "lector-mangas.lat"}) {
+        for (String h : new String[]{"olympusxyz.com", "manhwaweb.com", "api.manhwaweb.com", "lector-mangas.lat"}) {
             out.add("https://" + h);
         }
+        if (current != null && current.startsWith("zonaolympus.")) out.add("https://" + current); // dominio de Olympus del momento
         return out;
     }
 
@@ -39,7 +40,7 @@ final class Cleaner {
         cm.flush();
         // 1) Guardar las cookies de sesión (getCookie incluye también las HttpOnly).
         Map<String, String> keep = new LinkedHashMap<>();
-        for (String o : keptOrigins(prefs)) {
+        for (String o : keptOrigins(prefs, prefs.lastHost())) {
             String v = cm.getCookie(o + "/");
             if (v != null && !v.isEmpty()) keep.put(o, v);
         }

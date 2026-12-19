@@ -341,6 +341,7 @@ public class MainActivity extends Activity {
     private static String site(String url) {
         String h = Uri.parse(url).getHost();
         if (h == null) return "";
+        if (isOlympus(h.toLowerCase())) return "olympusxyz.com"; // Olympus usa muchos dominios: cuentan como uno
         String[] p = h.toLowerCase().split("\\.");
         return p.length <= 2 ? h.toLowerCase() : p[p.length - 2] + "." + p[p.length - 1];
     }
@@ -916,7 +917,7 @@ public class MainActivity extends Activity {
         if (host == null) return null;
         if (host.startsWith("www.")) host = host.substring(4);
         if (host.equals("lector-mangas.lat")) return new String[]{"scanLectorMangaSeries", "readLectorMangaSeries"};
-        if (host.equals("olympusxyz.com") || host.equals("zonaolympus.gettocaboca.com")) {
+        if (isOlympus(host)) {
             return new String[]{"scanOlympusSeries", "readOlympusSeries"};
         }
         return null;
@@ -1116,7 +1117,7 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- importar biblioteca de Olympus
 
     private static boolean isOlympus(String host) {
-        return host != null && (host.equals("olympusxyz.com") || host.equals("www.olympusxyz.com") || host.equals("zonaolympus.gettocaboca.com"));
+        return host != null && (host.equals("olympusxyz.com") || host.equals("www.olympusxyz.com") || host.startsWith("zonaolympus."));
     }
 
     /** Favoritos + historial de Olympus, leídos en la propia página con tu sesión (no sale del teléfono). */

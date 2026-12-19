@@ -121,12 +121,23 @@ async function lectorManga(url) {
 // En la URL la serie lleva el prefijo «comic-» y la API usa el identificador sin él.
 //   /series/comic-<serie>                    página de la serie
 //   /series/comic-<serie>/capitulo/<n>       página de un capítulo (n puede ser 30.2)
-// El sitio cambia de dominio según la página (olympusxyz.com y zonaolympus.gettocaboca.com sirven lo mismo).
-const OLY_HOSTS = new Set(['olympusxyz.com', 'www.olympusxyz.com', 'zonaolympus.gettocaboca.com']);
+// Olympus cambia de dominio a menudo: olympusxyz.com redirige a «zonaolympus.<dominio cualquiera>»
+// (gettocaboca.com, milkchoco.online, unlimitedcalculators.com…). Todos sirven lo mismo, así que MangaShelf guarda
+// siempre la dirección con olympusxyz.com (que sigue funcionando y redirige al dominio del momento).
 const OLY_SITE = 'https://olympusxyz.com';
+const isOlympusHost = (h) => /^(www\.)?olympusxyz\.com$/i.test(h || '') || /^zonaolympus\.[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(h || '');
+
+/** La misma dirección con el dominio principal de Olympus (las demás se devuelven tal cual). */
+function canonicalUrl(u) {
+  if (!isOlympusHost(u.hostname)) return u;
+  const out = new URL(u.href);
+  out.protocol = 'https:';
+  out.host = 'olympusxyz.com';
+  return out;
+}
 
 function olympusSlug(u) {
-  if (!OLY_HOSTS.has(u.hostname.toLowerCase())) return null;
+  if (!isOlympusHost(u.hostname)) return null;
   const [kind, id] = u.pathname.split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
   return kind === 'series' && id && /^comic-[\w.-]+$/.test(id) ? id.slice(6) : null;
 }
@@ -183,10 +194,8 @@ async function olympus(url) {
   if (!series?.data?.name) throw httpError(502, 'Olympus no devolvió datos de esa serie');
   const chapters = await getJson(`${OLY_SITE}/api/series/${encodeURIComponent(slug)}/chapters?page=1&direction=desc&type=comic`);
   const d = parseOlympus(slug, series, chapters);
-  // Enlace vigente de la serie, en el mismo dominio que tenías guardado, para que MangaShelf lo actualice.
-  d.url = `${u.origin}/series/comic-${encodeURIComponent(slug)}`;
-  if (d.latestUrl.startsWith(OLY_SITE)) d.latestUrl = u.origin + d.latestUrl.slice(OLY_SITE.length);
-  d.chapters = d.chapters.map(([n, cu]) => [n, cu.startsWith(OLY_SITE) ? u.origin + cu.slice(OLY_SITE.length) : cu]);
+  // Enlace vigente de la serie (siempre con olympusxyz.com), para que MangaShelf lo actualice.
+  d.url = `${OLY_SITE}/series/comic-${encodeURIComponent(slug)}`;
   return d;
 }
 
@@ -203,4 +212,4 @@ function find(url) {
   return CONNECTORS.find((c) => c.matches(u)) || null;
 }
 
-module.exports = { find, manhwawebId, lectorSlug, parseLectorSeries, olympusSlug, parseOlympus, olympusBase };
+module.exports = { find, manhwawebId, lectorSlug, parseLectorSeries, olympusSlug, parseOlympus, olympusBase, isOlympusHost, canonicalUrl };

@@ -5,9 +5,13 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { db, save, DATA_DIR } = require('./db');
-const { fetchPage, fetchImage, normalizeUrl } = require('./fetchpage');
+const fetchpage = require('./fetchpage');
+const { fetchPage, fetchImage } = fetchpage;
 const { detect, compileUserRegex, diagnose } = require('./detect');
 const connectors = require('./connectors');
+// Toda URL que entra se normaliza y, si es de una web con varios dominios (Olympus), pasa a su dominio principal:
+// así un capítulo leído en cualquier dominio coincide con la serie guardada.
+const normalizeUrl = (u) => connectors.canonicalUrl(fetchpage.normalizeUrl(u));
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 const now = () => new Date().toISOString();
@@ -383,7 +387,9 @@ async function checkLink(s, l) {
     const d = await inspect(l.url, site);
     // La web cambió el enlace de la serie (p. ej. Olympus): se guarda el vigente si sigue en el mismo sitio.
     if (d.url && d.url !== l.url) {
-      try { if (hostOf(d.url) === hostOf(l.url)) { l.url = normalizeUrl(d.url).href; l.match = []; } } catch { /* se queda el anterior */ }
+      try {
+        if (hostOf(d.url) === hostOf(l.url)) { l.url = normalizeUrl(d.url).href; l.match = []; }
+      } catch { /* se queda el anterior */ }
     }
     setLatest(s, l, d.latest, d.latestUrl, 'server');
     if (Array.isArray(d.chapters) && d.chapters.length) setChapters(l, d.chapters);
@@ -623,8 +629,45 @@ function deleteUserData(uid) {
 
 const countOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).length;
 
+// ---------- Migración: enlaces de Olympus guardados con otros dominios ----------
+// Pasa los enlaces de zonaolympus.<lo-que-sea> a olympusxyz.com (y a su sitio), y quita los sitios alias que quedan vacíos.
+function migrateOlympusDomains() {
+  let changed = 0;
+  const fix = (u) => { try { return u ? normalizeUrl(u).href : u; } catch { return u; } };
+  for (const s of Object.values(db.series)) {
+    for (const l of s.links) {
+      const site = db.sites[l.siteId];
+      if (!site || !connectors.isOlympusHost(site.host) || site.host === 'olympusxyz.com') continue;
+      l.url = fix(l.url);
+      l.latestUrl = fix(l.latestUrl);
+      if (Array.isArray(l.chapters)) l.chapters = l.chapters.map(([n, u]) => [n, fix(u)]);
+      l.siteId = siteFor(s.uid, l.url).id;
+      l.error = null;
+      changed++;
+    }
+    if (s.readUrl) {
+      const r = fix(s.readUrl);
+      if (r !== s.readUrl) { s.readUrl = r; changed++; }
+    }
+  }
+  for (const [id, site] of Object.entries(db.sites)) {
+    if (!connectors.isOlympusHost(site.host) || site.host === 'olympusxyz.com') continue;
+    if (!Object.values(db.series).some((s) => s.links.some((l) => l.siteId === id))) { delete db.sites[id]; changed++; }
+  }
+  // Si una serie quedó con dos enlaces iguales (el mismo de Olympus en dos dominios), se deja uno.
+  for (const s of Object.values(db.series)) {
+    const seen = new Set();
+    const before = s.links.length;
+    s.links = s.links.filter((l) => (seen.has(l.url) ? false : seen.add(l.url)));
+    if (s.links.length !== before) changed++;
+  }
+  if (changed) save();
+  return changed;
+}
+migrateOlympusDomains();
+
 module.exports = {
   STATUSES, seriesOf, createSeries, updateSeries, deleteSeries, setCoverFile, coverFileOf, MAX_COVER, downloadCovers, coverStatus, addLink, updateLink, removeLink, checkSeries, checkOneLink, preview,
   listSites, updateSite, deleteSite, testSite, diagnoseUrl, ruleFor, checkAll, schedule, status, eventsOf, matchUrl, report, assign,
-  deleteUserData, countOf, ownSeries, view, importManhwaweb, importSeries,
+  deleteUserData, countOf, ownSeries, view, importManhwaweb, importSeries, migrateOlympusDomains,
 };
