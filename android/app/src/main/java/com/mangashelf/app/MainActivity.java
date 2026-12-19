@@ -471,6 +471,10 @@ public class MainActivity extends Activity {
         String opener = pageHost;
         if (shieldsOn(opener) && AdBlock.blockedPopup(url, opener)) {
             notePopup(url);
+        } else if (opener.equals(hostOf(prefs.server()))) {
+            // «Leer» / «Abrir» de tu biblioteca (target=_blank hacia la web de lectura): se abre sin preguntar.
+            // Es lo mismo que pulsar «Abrir» en el aviso; el bloqueo de la página que se abre no cambia.
+            load(url);
         } else if (site(url).equals(site(web.getUrl() == null ? "" : web.getUrl())) || !prefs.noRedirects()) {
             load(url); // enlace normal con target=_blank del mismo sitio
         } else {
