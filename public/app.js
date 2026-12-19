@@ -192,7 +192,7 @@ $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' || e.
 // ---------- Biblioteca ----------
 const FILTERS = [['new', 'Con capítulos nuevos'], ['reading', 'Leyendo'], ['all', 'Todas'], ['plan', 'Pendientes'],
   ['paused', 'En pausa'], ['completed', 'Terminadas'], ['dropped', 'Abandonadas']];
-const matchFilter = (i, f) => (f === 'all' ? true : f === 'new' ? i.behind > 0 && i.status !== 'dropped' : i.status === f);
+const matchFilter = (i, f) => (f === 'all' ? true : f === 'new' ? i.behind > 0 && !['dropped', 'plan'].includes(i.status) : i.status === f);
 const lastChange = (i) => i.links.reduce((m, l) => (l.changedAt && l.changedAt > m ? l.changedAt : m), '');
 
 async function library(_segs, query) {
