@@ -273,6 +273,24 @@ async function readOlympusSeries(slugs) {
   return out;
 }
 
+// Se inyecta en manhwaweb.com: lista de capítulos de la serie de la página ([[número, enlace], …]), pedida a la API
+// del sitio desde tu navegador. Sirve para que «Leer» abra el siguiente capítulo aunque el servidor no llegue a ManhwaWeb.
+async function readManhwawebChapters() {
+  const parts = location.pathname.split('/').filter(Boolean);
+  let id = parts[1] ? decodeURIComponent(parts[1]) : '';
+  if (parts[0] === 'leer' || parts[0] === 'leer_18') id = id.replace(/-\d+(?:\.\d+)?_\d+$/, '');
+  else if (parts[0] !== 'manhwa') return null;
+  if (!id) return null;
+  try {
+    const r = await fetch(`https://api.manhwaweb.com/manhwa/see/${encodeURIComponent(id)}`, { credentials: 'omit' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return (Array.isArray(d.chapters) ? d.chapters : [])
+      .map((c) => [Number(c?.chapter), typeof c?.link === 'string' ? c.link : null])
+      .filter(([n, u]) => Number.isFinite(n) && u);
+  } catch { return null; }
+}
+
 async function getConfig() {
   const { server = '', token = '' } = await chrome.storage.local.get(['server', 'token']);
   return { server: server.replace(/\/+$/, ''), token };
