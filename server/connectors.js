@@ -37,8 +37,15 @@ function manhwawebId(u) {
 async function manhwaweb(url) {
   const id = manhwawebId(new URL(url));
   const data = await getJson(`${MW_API}/manhwa/see/${encodeURIComponent(id)}`);
+  // Enlace de cada capítulo: «link», o el de su versión (los capítulos recientes solo lo traen en «versions»),
+  // o el que arma la propia web (/leer/<serie>-<n>).
+  const linkOf = (c, n) => {
+    if (typeof c?.link === 'string' && c.link) return c.link;
+    const v = (Array.isArray(c?.versions) ? c.versions : []).map((x) => x?.link).filter((x) => typeof x === 'string' && x);
+    return v[0] || `https://manhwaweb.com/leer/${encodeURIComponent(id)}-${n}`;
+  };
   const chapters = (Array.isArray(data.chapters) ? data.chapters : [])
-    .map((c) => ({ n: num(c?.chapter), url: typeof c?.link === 'string' ? c.link : null }))
+    .map((c) => { const n = num(c?.chapter); return { n, url: n === null ? null : linkOf(c, n) }; })
     .filter((c) => c.n !== null);
   if (!data._id && !chapters.length) throw httpError(502, 'ManhwaWeb no devolvió datos de esa serie');
   const last = chapters.reduce((b, c) => (!b || c.n > b.n ? c : b), null);
@@ -46,7 +53,6 @@ async function manhwaweb(url) {
     title: String(data.the_real_name || data.name_esp || '').replace(/\s+/g, ' ').trim().slice(0, 200),
     cover: typeof data._imagen === 'string' && /^https?:\/\//.test(data._imagen) ? data._imagen : null,
     latest: last ? last.n : null,
-    // Algunos capítulos recientes no traen enlace: en ese caso el botón «Leer» abre la página de la serie.
     latestUrl: last?.url || `https://manhwaweb.com/manhwa/${encodeURIComponent(id)}`,
     chapters: chapters.filter((c) => c.url).map((c) => [c.n, c.url]),
   };

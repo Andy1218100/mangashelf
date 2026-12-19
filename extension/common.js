@@ -286,9 +286,11 @@ async function readManhwawebChapters() {
     const r = await fetch(`https://api.manhwaweb.com/manhwa/see/${encodeURIComponent(id)}`, { credentials: 'omit' });
     if (!r.ok) return null;
     const d = await r.json();
+    const linkOf = (c) => (typeof c?.link === 'string' && c.link) || (Array.isArray(c?.versions) ? c.versions : []).map((x) => x?.link).find((x) => typeof x === 'string' && x)
+      || `https://manhwaweb.com/leer/${encodeURIComponent(id)}-${c.chapter}`;
     return (Array.isArray(d.chapters) ? d.chapters : [])
-      .map((c) => [Number(c?.chapter), typeof c?.link === 'string' ? c.link : null])
-      .filter(([n, u]) => Number.isFinite(n) && u);
+      .filter((c) => Number.isFinite(Number(c?.chapter)))
+      .map((c) => [Number(c.chapter), linkOf(c)]);
   } catch { return null; }
 }
 
