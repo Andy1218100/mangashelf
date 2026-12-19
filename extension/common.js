@@ -291,6 +291,48 @@ async function readManhwawebChapters() {
   } catch { return null; }
 }
 
+// Se inyecta en olympusxyz.com con tu sesión iniciada: lee tus favoritos y tu historial de lectura (el último
+// capítulo leído de cada serie). Devuelve { items: [{ slug, title, cover, read, list }] } o { error }.
+async function readOlympusLibrary() {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const get = async (path) => {
+    const r = await fetch(path, { headers: { accept: 'application/json' } });
+    if (r.status === 401 || r.status === 403) throw Object.assign(new Error('No has iniciado sesión en Olympus. Inicia sesión en esta web y vuelve a intentarlo.'), { auth: true });
+    if (!r.ok) throw new Error(`Olympus respondió HTTP ${r.status}`);
+    return r.json();
+  };
+  const abs = (u) => (typeof u === 'string' && u ? new URL(u, location.origin).href : null);
+  const num = (v) => { const n = Number(String(v).replace(',', '.')); return Number.isFinite(n) && n >= 0 && n <= 20000 ? n : null; };
+  const all = async (path) => {
+    const out = [];
+    for (let page = 1; page <= 50; page++) {
+      const j = await get(`${path}?page=${page}`);
+      out.push(...(Array.isArray(j?.data) ? j.data : []));
+      if (!j?.meta || page >= j.meta.last_page) break;
+      await wait(350);
+    }
+    return out;
+  };
+  try {
+    await get('/api/user');
+    const items = new Map();
+    for (const c of await all('/api/user/comic-chapters')) {
+      if (c?.type && c.type !== 'comic') continue;
+      const slug = c?.comic_slug;
+      if (!slug || items.has(slug)) continue; // el historial viene del más reciente al más antiguo
+      items.set(slug, { slug, title: String(c.comic_name || slug), cover: abs(c.comic_cover), read: num(c.name), list: 'historial' });
+    }
+    for (const b of await all('/api/user/bookmarks')) {
+      if (b?.type && b.type !== 'comic') continue;
+      if (!b?.slug) continue;
+      const cur = items.get(b.slug);
+      if (cur) { cur.list = 'favoritos'; cur.cover = abs(b.cover) || cur.cover; continue; }
+      items.set(b.slug, { slug: b.slug, title: String(b.name || b.slug), cover: abs(b.cover), read: null, list: 'favoritos' });
+    }
+    return { items: [...items.values()] };
+  } catch (e) { return { error: e.message || String(e) }; }
+}
+
 async function getConfig() {
   const { server = '', token = '' } = await chrome.storage.local.get(['server', 'token']);
   return { server: server.replace(/\/+$/, ''), token };
