@@ -147,8 +147,9 @@ on('POST', '/api/auth/logout', 'public', ({ token, req, res }) => {
 on('GET', '/api/me', 'user', ({ user }) => auth.publicUser(user));
 on('PUT', '/api/me/password', 'user', ({ user, body, token }) => {
   auth.changeOwnPassword(user, body.current, body.password, token);
-  return { ok: true };
+  return { ok: true, user: auth.publicUser(user) };
 });
+on('PUT', '/api/me/username', 'user', ({ user, body }) => auth.publicUser(auth.changeOwnUsername(user, body.current, body.username)));
 on('GET', '/api/me/sessions', 'user', ({ user, session }) => Object.entries(db.sessions)
   .filter(([, s]) => s.userId === user.id)
   .map(([id, s]) => ({ current: id === session.id, createdAt: s.createdAt, lastSeen: new Date(s.lastSeen).toISOString(), ip: s.ip, ua: s.ua })));
@@ -211,8 +212,16 @@ on('GET', '/api/admin/users', 'admin', () => Object.values(db.users).map((u) => 
   titles: shelf.countOf(u.id),
   sessions: Object.values(db.sessions).filter((s) => s.userId === u.id).length,
 })).sort((a, b) => a.username.localeCompare(b.username)));
-on('POST', '/api/admin/users', 'admin', ({ body }) => auth.publicUser(auth.createUser(body)));
-on('PUT', '/api/admin/users/:id', 'admin', ({ user, params, body }) => auth.publicUser(auth.updateUser(params.id, body, user)));
+// Siempre con contraseña temporal: se muestra una vez al administrador y el usuario la cambia al entrar.
+on('POST', '/api/admin/users', 'admin', ({ body }) => {
+  const { user, tempPassword } = auth.createUser({ username: body.username, role: body.role });
+  return { user: auth.publicUser(user), tempPassword };
+});
+on('PUT', '/api/admin/users/:id', 'admin', ({ user, params, body }) => {
+  const { password, ...patch } = body; // la contraseña ya no la pone el administrador: solo se restablece
+  const r = auth.updateUser(params.id, patch, user);
+  return { user: auth.publicUser(r.user), tempPassword: r.tempPassword };
+});
 on('DELETE', '/api/admin/users/:id', 'admin', ({ user, params }) => {
   auth.deleteUser(params.id, user);
   shelf.deleteUserData(params.id);
@@ -275,6 +284,10 @@ async function handler(req, res) {
       checkCsrf(req);
       if (m.role !== 'public' && !session) return send(res, 401, { error: 'Inicia sesión' });
       if (m.role === 'admin' && session.user.role !== 'admin') return send(res, 403, { error: 'Solo para administradores' });
+      // Con contraseña temporal solo se puede cambiarla (y ver el estado o salir).
+      if (session?.user.mustChange && m.role !== 'public' && !(req.method === 'PUT' && url.pathname === '/api/me/password') && !(req.method === 'GET' && url.pathname === '/api/me')) {
+        return send(res, 403, { error: 'Tienes que cambiar tu contraseña temporal antes de continuar', mustChange: true });
+      }
       const body = ['POST', 'PUT', 'DELETE'].includes(req.method) ? await readBody(req) : {};
       const out = await m.handler({ params: m.params, query: url.searchParams, body, req, res, session, token, user: session?.user });
       return send(res, 200, out ?? { ok: true });

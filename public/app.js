@@ -23,6 +23,7 @@ async function api(path, opts = {}) {
     boot();
     throw new Error('Tu sesión ha caducado. Vuelve a iniciar sesión.');
   }
+  if (r.status === 403 && data.mustChange) { if (me) me.mustChange = true; mustChangeView(); }
   if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
   return data;
 }
@@ -72,13 +73,36 @@ async function boot() {
   renderNav();
   if (state.setupRequired) return setupView();
   if (!me) return loginView();
+  if (me.mustChange) return mustChangeView();
   router();
+}
+
+// Primera vez con la contraseña temporal que te dio el administrador: hay que elegir una propia para seguir.
+function mustChangeView() {
+  authCard('Elige tu contraseña', `
+    <p class="muted small">Entraste con una contraseña temporal. Elige una nueva para empezar a usar MangaShelf.</p>
+    <form class="form" id="mcf">
+      <label>Contraseña temporal <input type="password" id="mcur" autocomplete="current-password" required autofocus></label>
+      <label>Nueva contraseña (mín. 8) <input type="password" id="mnp" autocomplete="new-password" minlength="8" required></label>
+      <label>Repite la nueva <input type="password" id="mnp2" autocomplete="new-password" required></label>
+      <div id="mcerr"></div>
+      <button class="btn primary">Guardar y entrar</button>
+    </form>`);
+  $('#mcf').onsubmit = async (e) => {
+    e.preventDefault();
+    if ($('#mnp').value !== $('#mnp2').value) { $('#mcerr').innerHTML = errorBox('Las contraseñas no coinciden'); return; }
+    try {
+      await api('/me/password', { method: 'PUT', body: { current: $('#mcur').value, password: $('#mnp').value } });
+      toast('Contraseña guardada');
+      boot();
+    } catch (err) { $('#mcerr').innerHTML = errorBox(err); }
+  };
 }
 
 function renderNav() {
   const links = [['library', 'Biblioteca'], ['add', 'Añadir'], ['updates', 'Novedades'], ['sites', 'Sitios']];
   if (isAdmin()) links.push(['admin', 'Admin']);
-  $('#nav').innerHTML = me ? links.map(([k, v]) => `<a href="#/${k}" data-nav="${k}">${v}</a>`).join('') : '';
+  $('#nav').innerHTML = me && !me.mustChange ? links.map(([k, v]) => `<a href="#/${k}" data-nav="${k}">${v}</a>`).join('') : '';
   $('#account').innerHTML = me
     ? `<a href="#/account" data-nav="account" class="who" title="Mi cuenta">${esc(me.username)}${isAdmin() ? ' <span class="pill">admin</span>' : ''}</a>
        <button class="btn sm ghost" id="logout">Salir</button>`
@@ -812,7 +836,14 @@ async function account() {
         <div id="toks" style="margin-top:12px"></div>
       </div>
       <div class="box">
-        <h2 style="margin-top:0">Cambiar contraseña</h2>
+        <h2 style="margin-top:0">Nombre de usuario</h2>
+        <form class="form" id="uf">
+          <label>Nuevo nombre <input type="text" id="un" value="${esc(me.username)}" autocomplete="username" minlength="3" maxlength="32" required></label>
+          <label>Contraseña actual <input type="password" id="ucur" autocomplete="current-password" required></label>
+          <div><button class="btn primary">Cambiar nombre</button></div>
+          <p class="muted small">3-32 caracteres: letras, números, punto, guion o guion bajo. Con él inicias sesión; tus series y tokens no cambian.</p>
+        </form>
+        <h2>Cambiar contraseña</h2>
         <form class="form" id="cf">
           <label>Contraseña actual <input type="password" id="cur" autocomplete="current-password" required></label>
           <label>Nueva contraseña (mín. 8) <input type="password" id="np" autocomplete="new-password" minlength="8" required></label>
@@ -845,6 +876,16 @@ async function account() {
     const b = e.target.closest('[data-a=rev]');
     if (!b || !confirm('¿Revocar este token? La extensión que lo use dejará de funcionar.')) return;
     try { await api(`/me/tokens/${enc(b.closest('tr').dataset.id)}`, { method: 'DELETE' }); drawTokens(); } catch (err) { toast(err.message, true); }
+  };
+  $('#uf').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      me = await api('/me/username', { method: 'PUT', body: { username: $('#un').value.trim(), current: $('#ucur').value } });
+      $('#ucur').value = '';
+      renderNav();
+      toast(`Ahora eres «${me.username}»`);
+      account();
+    } catch (err) { toast(err.message, true); }
   };
   $('#cf').onsubmit = async (e) => {
     e.preventDefault();
@@ -879,37 +920,47 @@ async function admin([tab = 'users']) {
   await ({ users: adminUsers, server: adminServer }[tab] || adminUsers)($('#adm'));
 }
 
-async function adminUsers(el) {
+async function adminUsers(el, notice = null) {
   const users = await api('/admin/users');
   el.innerHTML = `
+    ${notice ? `<div class="box" style="margin-bottom:18px;border-color:var(--accent)">
+      <b>${esc(notice.title)}</b>
+      <p class="small" style="margin:6px 0">Contraseña temporal de <b>${esc(notice.username)}</b>. Pásasela; al entrar tendrá que elegir una propia. No se volverá a mostrar.</p>
+      <div class="row"><input type="text" readonly id="tmppw" value="${esc(notice.password)}" style="font-family:monospace;font-size:1.1em;max-width:240px">
+        <button class="btn sm" id="tmpcopy" type="button">Copiar</button><button class="btn sm ghost" id="tmpok" type="button">Listo</button></div>
+    </div>` : ''}
     <div class="box" style="margin-bottom:18px">
       <form class="row" id="nu">
         <b>Nuevo usuario</b>
         <input type="text" id="nuname" placeholder="Usuario" required minlength="3" maxlength="32" autocomplete="off">
-        <input type="password" id="nupass" placeholder="Contraseña (mín. 8)" required minlength="8" autocomplete="new-password">
         <select id="nurole"><option value="user">Usuario</option><option value="admin">Administrador</option></select>
         <button class="btn primary">Crear</button>
       </form>
+      <p class="muted small" style="margin:6px 0 0">Se genera una contraseña temporal; el usuario la cambia al iniciar sesión y luego puede cambiar también su nombre de usuario.</p>
     </div>
     <table><thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th class="num">Series</th><th class="num hide-sm">Sesiones</th><th class="hide-sm">Último acceso</th><th></th></tr></thead><tbody>
     ${users.map((u) => `<tr data-id="${esc(u.id)}">
       <td><b>${esc(u.username)}</b>${u.id === me.id ? ' <span class="pill">tú</span>' : ''}</td>
       <td><select data-a="role" ${u.id === me.id ? 'disabled' : ''}><option value="user" ${u.role === 'user' ? 'selected' : ''}>Usuario</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Administrador</option></select></td>
-      <td>${u.disabled ? '<span class="badge bad">Desactivado</span>' : '<span class="badge ok">Activo</span>'}</td>
+      <td>${u.disabled ? '<span class="badge bad">Desactivado</span>' : u.mustChange ? '<span class="badge" title="Aún no ha cambiado la contraseña temporal">Pendiente</span>' : '<span class="badge ok">Activo</span>'}</td>
       <td class="num">${u.titles}</td><td class="num hide-sm">${u.sessions}</td>
       <td class="hide-sm small">${esc(u.lastLoginAt ? ago(u.lastLoginAt) : 'nunca')}</td>
       <td><div class="row" style="flex-wrap:nowrap">
-        <button class="btn sm ghost" data-a="pass">Contraseña</button>
+        ${u.id === me.id ? '' : '<button class="btn sm ghost" data-a="pass">Restablecer contraseña</button>'}
         ${u.id === me.id ? '' : `<button class="btn sm ghost" data-a="toggle">${u.disabled ? 'Activar' : 'Desactivar'}</button>
         <button class="btn sm ghost danger" data-a="del">Borrar</button>`}
       </div></td></tr>`).join('')}</tbody></table>
     <p class="muted small">Cada usuario tiene su propia biblioteca, sus sitios y su progreso. Los administradores además gestionan usuarios y los ajustes del servidor.</p>`;
+  if (notice) {
+    $('#tmppw').select();
+    $('#tmpcopy').onclick = async () => { try { await navigator.clipboard.writeText(notice.password); toast('Copiada'); } catch { $('#tmppw').select(); document.execCommand('copy'); toast('Copiada'); } };
+    $('#tmpok').onclick = () => adminUsers(el);
+  }
   $('#nu').onsubmit = async (e) => {
     e.preventDefault();
     try {
-      await api('/admin/users', { body: { username: $('#nuname').value.trim(), password: $('#nupass').value, role: $('#nurole').value } });
-      toast('Usuario creado');
-      adminUsers(el);
+      const r = await api('/admin/users', { body: { username: $('#nuname').value.trim(), role: $('#nurole').value } });
+      adminUsers(el, { title: 'Usuario creado', username: r.user.username, password: r.tempPassword });
     } catch (err) { toast(err.message, true); }
   };
   const act = async (e) => {
@@ -921,9 +972,9 @@ async function adminUsers(el) {
       if (t.dataset.a === 'role') await api(`/admin/users/${enc(id)}`, { method: 'PUT', body: { role: t.value } });
       if (t.dataset.a === 'toggle') await api(`/admin/users/${enc(id)}`, { method: 'PUT', body: { disabled: !u.disabled } });
       if (t.dataset.a === 'pass') {
-        const pw = prompt(`Nueva contraseña para ${u.username} (mín. 8 caracteres). Se cerrarán sus sesiones.`);
-        if (!pw) return;
-        await api(`/admin/users/${enc(id)}`, { method: 'PUT', body: { password: pw } });
+        if (!confirm(`¿Restablecer la contraseña de ${u.username}? Se le dará una temporal, se cerrarán sus sesiones y su extensión dejará de funcionar hasta que elija una nueva.`)) return;
+        const r = await api(`/admin/users/${enc(id)}`, { method: 'PUT', body: { resetPassword: true } });
+        return adminUsers(el, { title: 'Contraseña restablecida', username: u.username, password: r.tempPassword });
       }
       if (t.dataset.a === 'del') {
         if (!confirm(`¿Borrar a ${u.username}? Se perderán su biblioteca, sus sitios y sus tokens. No se puede deshacer.`)) return;

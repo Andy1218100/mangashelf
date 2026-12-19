@@ -126,3 +126,10 @@ Un navegador con seguimiento para el teléfono (carpeta `android/`). Abre las we
 - **Compartir:** también acepta enlaces compartidos desde otras apps.
 - La detección vive en `extension/common.js`; la app la copia al compilar, así que mejorar la extensión mejora la app.
 - **Cuentas:** la app no guarda ni envía tus sesiones; si una web necesita iniciar sesión, hazlo dentro de la app (Google no permite su inicio de sesión en apps con navegador propio, así que con esas cuentas ManhwaWeb no deja entrar; la lectura pública sigue funcionando y la biblioteca se importa desde el PC con la extensión).
+
+## Usuarios
+
+- **Crear:** en Admin → Usuarios solo se elige el nombre y el rol. El servidor genera una **contraseña temporal** (por ejemplo `rxGY-HeRe-QS3T`) que se muestra una sola vez para pasársela al usuario.
+- **Primer inicio de sesión:** con la temporal solo se puede elegir una contraseña nueva; hasta entonces no se ve la biblioteca y los tokens de la extensión no funcionan.
+- **Mi cuenta:** cada usuario puede cambiar su **nombre de usuario** y su **contraseña** (ambos piden la contraseña actual).
+- **Restablecer:** el administrador puede dar una contraseña temporal nueva a otro usuario; se cierran sus sesiones y tendrá que elegir otra al entrar.
