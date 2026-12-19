@@ -54,7 +54,7 @@ Muchas webs cargan los capítulos con JavaScript o bloquean las visitas automát
 - En la página de una serie: la añade a tu biblioteca o actualiza su último capítulo.
 - En **manhwaweb.com** (con la sesión iniciada): botón **Importar mi biblioteca**. Lee tus listas (Siguiendo, Pendiente, Finalizado, Abandonado) desde tu navegador y crea en MangaShelf una serie por cada una, con tu capítulo, el último publicado y la portada. Las que ya tengas se omiten. La sesión de ManhwaWeb no sale de tu navegador.
 - En **lector-mangas.lat** (sin cuenta, así que no hay biblioteca que importar): abre el catálogo, una lista o el inicio y el popup muestra las series de esa página con casillas. Eliges cuáles, y la extensión abre la página de cada una desde tu navegador (con pausa entre una y otra) y las añade con portada y último capítulo. Por defecto quedan «al día»; si lo desmarcas empiezan sin leer. Las que ya tengas se omiten.
-- En **olympusxyz.com** (también sin cuenta): igual que en Lector Manga. Abre el archivo de series, los rankings o el inicio, elige las series con las casillas y se añaden con portada y último capítulo.
+- En **olympusxyz.com**: con la sesión iniciada, **Importar mi biblioteca** trae tus favoritos y tu historial de lectura (por dónde vas en cada serie). También puedes elegir series del archivo, los rankings o el inicio con las casillas. En la app: ⋮ → *Importar mi biblioteca de Olympus*. Todo se lee desde tu navegador; la sesión no se envía al servidor.
 - En un capítulo: guarda que vas por ese capítulo. Nunca baja tu progreso si relees uno anterior.
 - **Diagnóstico de la página abierta:** igual que el del servidor, pero con la página ya cargada en tu navegador. Detecta también listas de capítulos sin enlaces (botones) y propone una expresión para copiar.
 - Si en **Sitios** pusiste una expresión para esa web, la extensión la aplica a la página ya cargada.
@@ -118,7 +118,7 @@ extension/        extensión de navegador (Manifest V3)
 
 Un navegador con seguimiento para el teléfono (carpeta `android/`). Abre las webs de lectura dentro de la app, reconoce el capítulo con el mismo `detectPage` de la extensión y se lo cuenta a tu servidor (`/api/ext/report`), así que ya no marcas nada a mano. Solo lee metadatos; nunca descarga capítulos.
 
-- **Instalar:** descarga `MangaShelf.apk` de la release [android-latest](../../releases/tag/android-latest) (la compila GitHub Actions en cada cambio de `android/` o de `extension/common.js`) y ábrelo en el teléfono; Android pedirá permitir instalar desde el navegador. El APK usa siempre la misma clave, así que se instala encima de la versión anterior.
+- **Instalar:** descarga `MangaShelf.apk` de la release [android-latest](../../releases/tag/android-latest) (la compila GitHub Actions en cada cambio de `android/` o de `extension/common.js`) y ábrelo en el teléfono; Android pedirá permitir instalar desde el navegador. El APK usa siempre la misma clave, así que se instala encima de la versión anterior. Después ya no hace falta descargarlo a mano: la app busca versiones nuevas al abrirse (cada 12 h) y en Ajustes → *Buscar actualizaciones*; descarga el APK de la release pública y Android te pide confirmar la instalación (la primera vez, permitir que MangaShelf instale apps). Requiere que el repositorio sea público.
 - **Configurar:** Ajustes → dirección del servidor y el mismo token que usa la extensión → *Probar conexión*. El servidor puede ser http (red local, Tailscale) o https.
 - **Uso:** el menú ⋮ → *Mi biblioteca* abre la web de MangaShelf; sus botones «Leer» se abren en la misma app. Al entrar a un capítulo aparece «✓ leído hasta el cap. N». Si la página no está en tu biblioteca, la barra de abajo ofrece **Añadir** (series) o asignar el capítulo a una serie que ya tengas en esa web.
 - **Añadir varias series:** en el catálogo de Lector Manga u Olympus, ⋮ → *Añadir varias series de esta página*.
@@ -126,3 +126,10 @@ Un navegador con seguimiento para el teléfono (carpeta `android/`). Abre las we
 - **Compartir:** también acepta enlaces compartidos desde otras apps.
 - La detección vive en `extension/common.js`; la app la copia al compilar, así que mejorar la extensión mejora la app.
 - **Cuentas:** la app no guarda ni envía tus sesiones; si una web necesita iniciar sesión, hazlo dentro de la app (Google no permite su inicio de sesión en apps con navegador propio, así que con esas cuentas ManhwaWeb no deja entrar; la lectura pública sigue funcionando y la biblioteca se importa desde el PC con la extensión).
+
+## Usuarios
+
+- **Crear:** en Admin → Usuarios solo se elige el nombre y el rol. El servidor genera una **contraseña temporal** (por ejemplo `rxGY-HeRe-QS3T`) que se muestra una sola vez para pasársela al usuario.
+- **Primer inicio de sesión:** con la temporal solo se puede elegir una contraseña nueva; hasta entonces no se ve la biblioteca y los tokens de la extensión no funcionan.
+- **Mi cuenta:** cada usuario puede cambiar su **nombre de usuario** y su **contraseña** (ambos piden la contraseña actual).
+- **Restablecer:** el administrador puede dar una contraseña temporal nueva a otro usuario; se cierran sus sesiones y tendrá que elegir otra al entrar.

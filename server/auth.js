@@ -33,20 +33,36 @@ function checkPassword(password) {
 const findByName = (username) => Object.values(db.users).find((u) => u.username.toLowerCase() === String(username).toLowerCase());
 const publicUser = (u) => u && ({
   id: u.id, username: u.username, role: u.role, disabled: !!u.disabled, createdAt: u.createdAt,
-  lastLoginAt: u.lastLoginAt || null,
+  lastLoginAt: u.lastLoginAt || null, mustChange: !!u.mustChange,
 });
+
+// Contraseña temporal legible (sin letras que se confundan: 0/O, 1/l/I). 12 caracteres ≈ 60 bits.
+const TEMP_CHARS = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function tempPassword() {
+  const b = crypto.randomBytes(12);
+  const s = [...b].map((x) => TEMP_CHARS[x % TEMP_CHARS.length]).join('');
+  return `${s.slice(0, 4)}-${s.slice(4, 8)}-${s.slice(8, 12)}`;
+}
 const userCount = () => Object.keys(db.users).length;
 const adminCount = () => Object.values(db.users).filter((u) => u.role === 'admin' && !u.disabled).length;
 
-function createUser({ username, password, role = 'user' }) {
+function checkUsername(username, exceptId = null) {
   if (!USERNAME.test(username || '')) throw httpError(400, 'Usuario no válido: 3-32 caracteres (letras, números, punto, guion o guion bajo)');
-  if (findByName(username)) throw httpError(409, 'Ese nombre de usuario ya existe');
+  const other = findByName(username);
+  if (other && other.id !== exceptId) throw httpError(409, 'Ese nombre de usuario ya existe');
+}
+
+// Sin contraseña (lo normal desde Administración) se genera una temporal: se devuelve una sola vez y el usuario
+// tendrá que cambiarla al entrar. Con contraseña (configuración inicial) se usa tal cual.
+function createUser({ username, password, role = 'user' }) {
+  checkUsername(username);
   if (!ROLES.includes(role)) throw httpError(400, 'Rol no válido');
-  checkPassword(password);
+  const temp = password === undefined || password === null || password === '' ? tempPassword() : null;
+  if (!temp) checkPassword(password);
   const id = crypto.randomUUID();
-  db.users[id] = { id, username, role, ...hashPassword(password), createdAt: new Date().toISOString() };
+  db.users[id] = { id, username, role, ...hashPassword(temp || password), createdAt: new Date().toISOString(), mustChange: !!temp };
   save();
-  return db.users[id];
+  return { user: db.users[id], tempPassword: temp };
 }
 
 function updateUser(id, patch, actor) {
@@ -65,13 +81,16 @@ function updateUser(id, patch, actor) {
     u.disabled = !!patch.disabled;
     if (u.disabled) revokeSessions(id);
   }
-  if (patch.password !== undefined) {
-    checkPassword(patch.password);
-    Object.assign(u, hashPassword(patch.password));
+  let temp = null;
+  if (patch.resetPassword === true) {
+    // Restablecer: contraseña temporal nueva, se cierran sus sesiones y tokens dejan de valer hasta que la cambie.
+    temp = tempPassword();
+    Object.assign(u, hashPassword(temp));
+    u.mustChange = true;
     revokeSessions(id);
   }
   save();
-  return u;
+  return { user: u, tempPassword: temp };
 }
 
 function deleteUser(id, actor) {
@@ -88,9 +107,22 @@ function deleteUser(id, actor) {
 function changeOwnPassword(user, current, next, keepToken) {
   if (!verifyPassword(String(current || ''), user)) throw httpError(400, 'La contraseña actual no es correcta');
   checkPassword(next);
+  if (next === current) throw httpError(400, 'La nueva contraseña tiene que ser distinta de la actual');
   Object.assign(user, hashPassword(next));
+  delete user.mustChange;
   revokeSessions(user.id, keepToken);
   save();
+}
+
+// Cambiar tu propio nombre de usuario: pide la contraseña actual.
+function changeOwnUsername(user, current, username) {
+  if (!verifyPassword(String(current || ''), user)) throw httpError(400, 'La contraseña actual no es correcta');
+  username = String(username || '').trim();
+  if (username === user.username) return user;
+  checkUsername(username, user.id);
+  user.username = username;
+  save();
+  return user;
 }
 
 // ---- Configuración inicial ----
@@ -109,7 +141,8 @@ function setup({ token, username, password }) {
   if (given.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {
     throw httpError(403, 'Código de instalación incorrecto (míralo en la consola del servidor)');
   }
-  const admin = createUser({ username, password, role: 'admin' });
+  if (!password) throw httpError(400, 'Falta la contraseña');
+  const admin = createUser({ username, password, role: 'admin' }).user;
   setupToken = null;
   save();
   return admin;
@@ -220,7 +253,7 @@ function userFromApiToken(raw) {
   if (!raw || !raw.startsWith('mst_')) return null;
   const t = db.tokens[sha(raw)];
   const user = t && db.users[t.userId];
-  if (!user || user.disabled) return null;
+  if (!user || user.disabled || user.mustChange) return null;
   const now = Date.now();
   if (!t.lastUsed || now - Date.parse(t.lastUsed) > 3600000) { t.lastUsed = new Date(now).toISOString(); save(); }
   return user;
@@ -243,7 +276,7 @@ function cookieHeader(token, secure) {
 }
 
 module.exports = {
-  COOKIE, httpError, publicUser, userCount, createUser, updateUser, deleteUser, changeOwnPassword,
+  COOKIE, httpError, publicUser, userCount, createUser, updateUser, deleteUser, changeOwnPassword, changeOwnUsername,
   createToken, listTokens, revokeToken, userFromApiToken,
   getSetupToken, setup, login, logout, sessionFromToken, parseCookies, cookieHeader,
 };

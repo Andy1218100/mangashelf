@@ -161,15 +161,19 @@ let listSite = null;
 // Webs sin biblioteca que importar: se eligen series de la página abierta.
 const LIST_SITES = {
   'lector-mangas.lat': { name: 'Lector Manga', scan: scanLectorMangaSeries, read: readLectorMangaSeries, empty: 'Abre el catálogo, una lista o el inicio.' },
-  'olympusxyz.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, empty: 'Abre el archivo de series, los rankings o el inicio.' },
-  'zonaolympus.gettocaboca.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, empty: 'Abre el archivo de series, los rankings o el inicio.' },
+  'olympusxyz.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, library: readOlympusLibrary, empty: 'Abre el archivo de series, los rankings o el inicio.' },
+  'zonaolympus.gettocaboca.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, library: readOlympusLibrary, empty: 'Abre el archivo de series, los rankings o el inicio.' },
 };
 
 async function setupLector(site) {
   listSite = site;
   const box = $('#imp');
   box.hidden = false;
-  box.innerHTML = '<div class="sugg"><b>Series de esta página</b><div id="lm" class="small muted">Buscando series…</div></div>';
+  box.innerHTML = (site.library ? `<div class="sugg"><b>Tu biblioteca de ${esc(site.name)}</b>
+      <p class="small muted">Importa tus favoritos y tu historial de lectura (por dónde vas en cada serie). Necesitas tener la sesión iniciada en esta web.</p>
+      <button id="lib-go">Importar mi biblioteca</button><div id="lib-msg" class="small"></div></div>` : '')
+    + '<div class="sugg"><b>Series de esta página</b><div id="lm" class="small muted">Buscando series…</div></div>';
+  if (site.library) $('#lib-go').onclick = runLibraryImport;
   const lm = $('#lm');
   try {
     const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: site.scan });
@@ -190,6 +194,42 @@ async function setupLector(site) {
   $('#lm-none').onclick = (e) => { e.preventDefault(); boxes().forEach((b) => { b.checked = false; }); count(); };
   $('#lm-go').onclick = runLector;
   count();
+}
+
+// Importa favoritos + historial de una web con cuenta (Olympus). Lo lee todo tu navegador: la sesión no sale de él.
+async function runLibraryImport() {
+  const btn = $('#lib-go');
+  const msg = $('#lib-msg');
+  const say = (text, cls = '') => { msg.className = `small ${cls}`; msg.textContent = text; };
+  btn.disabled = true;
+  try {
+    say('Leyendo tu biblioteca…');
+    const [{ result: lib }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: listSite.library });
+    if (!lib || lib.error) throw new Error(lib?.error || 'No se pudo leer tu biblioteca');
+    if (!lib.items.length) throw new Error('No hay series en tus favoritos ni en tu historial.');
+    const total = { created: 0, skipped: 0, failed: [] };
+    for (let i = 0; i < lib.items.length; i += 8) {
+      const part = lib.items.slice(i, i + 8);
+      say(`Leyendo series… ${i} de ${lib.items.length}`);
+      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: listSite.read, args: [part.map((x) => x.slug)] });
+      const ok = [];
+      for (const r of result || []) {
+        const it = part.find((x) => x.slug === r.slug);
+        if (r.error) { total.failed.push({ title: it?.title || r.slug, error: r.error }); continue; }
+        ok.push({ url: r.url, title: r.title || it?.title, cover: r.cover || it?.cover, latest: r.latest, latestUrl: r.latestUrl, read: it?.read ?? null });
+      }
+      if (ok.length) {
+        const r = await apiCall('/bulk', { items: ok });
+        total.created += r.created;
+        total.skipped += r.skipped;
+        total.failed.push(...r.failed);
+      }
+    }
+    msg.className = 'small ok';
+    msg.innerHTML = `Listo: ${total.created} importadas, ${total.skipped} ya estaban${total.failed.length ? `, ${total.failed.length} con error` : ''}.`
+      + (total.failed.length ? `<ul class="hints">${total.failed.slice(0, 5).map((f) => `<li>${esc(f.title)}: ${esc(f.error)}</li>`).join('')}</ul>` : '');
+  } catch (e) { say(e.message || String(e), 'err'); }
+  btn.disabled = false;
 }
 
 async function runLector() {

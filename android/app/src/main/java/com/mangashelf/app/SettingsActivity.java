@@ -125,6 +125,29 @@ public class SettingsActivity extends Activity {
         });
         col.addView(upd);
 
+        TextView ver = new TextView(this);
+        ver.setTextColor(Color.parseColor("#9a9aa6"));
+        ver.setTextSize(13);
+        ver.setPadding(0, dp(22), 0, dp(4));
+        ver.setText("Versión de la app: " + Updater.currentName(this));
+        col.addView(ver);
+        Button chk = new Button(this);
+        chk.setText("Buscar actualizaciones");
+        chk.setAllCaps(false);
+        chk.setOnClickListener(v -> {
+            ver.setText("Buscando…");
+            int cur = Updater.currentCode(this);
+            Updater.check(i -> {
+                if (i.code > cur) {
+                    ver.setText("Versión nueva disponible: " + i.name);
+                    Updater.offer(this, i);
+                } else {
+                    ver.setText("Tienes la última versión (" + Updater.currentName(this) + ").");
+                }
+            }, e -> ver.setText("No se pudo comprobar: " + e));
+        });
+        col.addView(chk);
+
         msg = new TextView(this);
         msg.setTextColor(Color.parseColor("#e8e8ee"));
         msg.setPadding(0, dp(12), 0, 0);

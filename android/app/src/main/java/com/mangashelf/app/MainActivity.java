@@ -103,6 +103,10 @@ public class MainActivity extends Activity {
         AdBlock.init(this, prefs);
         buildUi();
         setupWeb();
+        Updater.autoCheck(this, i -> showStatus("Hay una versión nueva de la app: " + i.name, "Actualizar", () -> {
+            hideStatus();
+            Updater.offer(this, i);
+        }, 0));
         String shared = sharedUrl(getIntent());
         String start = shared != null ? shared : (prefs.lastUrl().isEmpty() ? prefs.server() : prefs.lastUrl());
         if (start.isEmpty()) {
@@ -264,6 +268,7 @@ public class MainActivity extends Activity {
         m.getMenu().add(0, 1, 0, "Mi biblioteca");
         m.getMenu().add(0, 2, 1, "Añadir varias series de esta página");
         if (isManhwaweb(pageHost)) m.getMenu().add(0, 6, 2, "Importar mi biblioteca de ManhwaWeb");
+        if (isOlympus(pageHost)) m.getMenu().add(0, 7, 2, "Importar mi biblioteca de Olympus");
         m.getMenu().add(0, 3, 4, "Abrir en otro navegador");
         m.getMenu().add(0, 4, 5, "Ajustes");
         m.setOnMenuItemClickListener(it -> {
@@ -277,6 +282,7 @@ public class MainActivity extends Activity {
                 }
                 case 4: startActivity(new Intent(this, SettingsActivity.class)); break;
                 case 6: importManhwaweb(); break;
+                case 7: importOlympus(); break;
                 case 5: {
                     boolean off = prefs.toggleSite(pageHost);
                     flash(off ? "Bloqueo desactivado en " + pageHost : "Bloqueo activado en " + pageHost);
@@ -402,6 +408,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 bar.setVisibility(View.GONE);
                 lastFinished = url;
+                hookLibrary(url);
                 applyCosmetics(url);
                 ui.postDelayed(() -> applyCosmetics(url), 2500); // elementos que la web añade tarde
                 maybeTrack(url, 1500);
@@ -581,6 +588,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** En tu MangaShelf, los enlaces que abren otra pestaña (Leer, Abrir, Cap. N) se abren en la app directamente. */
+    private void hookLibrary(String url) {
+        String sh = hostOf(prefs.server());
+        if (sh.isEmpty() || !sh.equals(hostOf(url))) return;
+        web.evaluateJavascript("(function(){if(window.__msHook)return;window.__msHook=1;"
+                + "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[target=\\\"_blank\\\"]');"
+                + "if(!a||!/^https?:/i.test(a.href))return;e.preventDefault();e.stopPropagation();"
+                + "setTimeout(function(){MSBridge.openFromLibrary(a.href);},0);},true);})()", null);
+    }
+
     /** ¿Está activo el bloqueo para la página actual? (ajuste general + interruptor por sitio) */
     private boolean shieldsOn(String host) {
         return prefs.adblock() && !prefs.siteOff(host);
@@ -599,6 +616,11 @@ public class MainActivity extends Activity {
         decided[0] = true;
         ui.post(() -> destroyQuietly(tmp));
         String opener = pageHost;
+        String cur = web.getUrl();
+        if (cur != null && hostOf(cur).equals(hostOf(prefs.server())) && !hostOf(cur).isEmpty()) {
+            load(url); // ventana nueva abierta desde tu biblioteca
+            return;
+        }
         if (shieldsOn(opener) && AdBlock.blockedPopup(url, opener)) {
             notePopup(url);
         } else if (opener.equals(hostOf(prefs.server()))) {
@@ -850,6 +872,20 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- añadir varias series de un listado
 
     private final class Bridge {
+        /** Lo llama la página de tu MangaShelf al tocar «Leer» / «Abrir»: se abre aquí, sin pasar por el bloqueo. */
+        @JavascriptInterface
+        public void openFromLibrary(String url) {
+            ui.post(() -> {
+                String cur = web.getUrl();
+                String sh = hostOf(prefs.server());
+                if (cur == null || sh.isEmpty() || !sh.equals(hostOf(cur))) return; // solo desde tu biblioteca
+                if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+                userNavAt = SystemClock.uptimeMillis();
+                hideStatus();
+                web.loadUrl(url);
+            });
+        }
+
         @JavascriptInterface
         public void done(String nonce, String json) {
             ui.post(() -> {
@@ -1078,6 +1114,87 @@ public class MainActivity extends Activity {
                 failed.add(e.getMessage());
             }
             ui.post(() -> sendImport(items, from + 100, totals, failed));
+        });
+    }
+
+    // ---------------------------------------------------------------- importar biblioteca de Olympus
+
+    private static boolean isOlympus(String host) {
+        return host != null && (host.equals("olympusxyz.com") || host.equals("www.olympusxyz.com") || host.equals("zonaolympus.gettocaboca.com"));
+    }
+
+    /** Favoritos + historial de Olympus, leídos en la propia página con tu sesión (no sale del teléfono). */
+    private void importOlympus() {
+        if (!prefs.configured()) { flash("Configura el servidor y el token en Ajustes"); return; }
+        showStatus("Leyendo tu biblioteca de Olympus…", null, null, 0);
+        runAsync("var r=await readOlympusLibrary();MSBridge.done(__n,JSON.stringify(r));", 120000, json -> {
+            JSONObject r = null;
+            try { if (json != null) r = new JSONObject(json); } catch (JSONException ignored) { }
+            JSONArray lib = r == null ? null : r.optJSONArray("items");
+            if (lib == null) {
+                hideStatus();
+                new AlertDialog.Builder(this).setTitle("Importar de Olympus")
+                        .setMessage(r != null && r.has("error") ? r.optString("error") : "No se pudo leer tu biblioteca.")
+                        .setPositiveButton("Aceptar", null).show();
+                return;
+            }
+            if (lib.length() == 0) { hideStatus(); flash("No hay series en tus favoritos ni en tu historial."); return; }
+            olympusBatch(lib, 0, new int[]{0, 0}, new ArrayList<>());
+        });
+    }
+
+    private void olympusBatch(JSONArray lib, int from, int[] totals, List<String> failed) {
+        if (from >= lib.length()) {
+            hideStatus();
+            StringBuilder sb = new StringBuilder(totals[0] + " importadas, " + totals[1] + " ya estaban"
+                    + (failed.isEmpty() ? "." : ", " + failed.size() + " con error."));
+            for (int i = 0; i < Math.min(5, failed.size()); i++) sb.append("\n• ").append(failed.get(i));
+            new AlertDialog.Builder(this).setTitle("Listo").setMessage(sb.toString()).setPositiveButton("Aceptar", null).show();
+            return;
+        }
+        showStatus("Leyendo series… " + from + " de " + lib.length(), null, null, 0);
+        Map<String, JSONObject> bySlug = new HashMap<>();
+        JSONArray slugs = new JSONArray();
+        for (int i = from; i < Math.min(from + 8, lib.length()); i++) {
+            JSONObject it = lib.optJSONObject(i);
+            bySlug.put(it.optString("slug"), it);
+            slugs.put(it.optString("slug"));
+        }
+        runAsync("var r=await readOlympusSeries(" + slugs + ");MSBridge.done(__n,JSON.stringify(r));", 120000, json -> {
+            JSONArray res = null;
+            try { if (json != null) res = new JSONArray(json); } catch (JSONException ignored) { }
+            if (res == null) { hideStatus(); flash("No se pudo leer la página. No cambies de página mientras se importa."); return; }
+            JSONArray items = new JSONArray();
+            for (int i = 0; i < res.length(); i++) {
+                JSONObject x = res.optJSONObject(i);
+                if (x == null) continue;
+                JSONObject src = bySlug.get(x.optString("slug"));
+                if (x.has("error")) { failed.add((src == null ? x.optString("slug") : src.optString("title")) + ": " + x.optString("error")); continue; }
+                try {
+                    JSONObject it = new JSONObject();
+                    it.put("url", x.optString("url"));
+                    it.put("title", x.optString("title", src == null ? "" : src.optString("title")));
+                    String cover = opt(x, "cover") != null ? opt(x, "cover") : (src == null ? null : opt(src, "cover"));
+                    if (cover != null) it.put("cover", cover);
+                    if (x.has("latest") && !x.isNull("latest")) it.put("latest", x.get("latest"));
+                    if (opt(x, "latestUrl") != null) it.put("latestUrl", opt(x, "latestUrl"));
+                    if (src != null && src.has("read") && !src.isNull("read")) it.put("read", src.get("read"));
+                    items.put(it);
+                } catch (JSONException ignored) { }
+            }
+            if (items.length() == 0) { olympusBatch(lib, from + 8, totals, failed); return; }
+            io.execute(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("items", items);
+                    JSONObject out = new JSONObject(Api.call(prefs, "/bulk", body.toString()));
+                    totals[0] += out.optInt("created");
+                    totals[1] += out.optInt("skipped");
+                    JSONArray f = out.optJSONArray("failed");
+                    for (int i = 0; f != null && i < f.length(); i++) failed.add(f.optJSONObject(i).optString("title") + ": " + f.optJSONObject(i).optString("error"));
+                } catch (Exception e) { failed.add(e.getMessage()); }
+                ui.post(() -> olympusBatch(lib, from + 8, totals, failed));
+            });
         });
     }
 }

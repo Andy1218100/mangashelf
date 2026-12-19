@@ -43,8 +43,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk MangaShelf.apk
+          # Versión para el actualizador de la app (la lee tu servidor MangaShelf).
+          code=$(grep -oP 'versionCode\s+\K\d+' android/app/build.gradle)
+          name=$(grep -oP "versionName\s+'\K[^']+" android/app/build.gradle)
+          printf '{"versionCode":%s,"versionName":"%s"}\n' "$code" "$name" > version.json
+          cat version.json
           gh release delete android-latest --cleanup-tag --yes || true
-          gh release create android-latest MangaShelf.apk \
+          gh release create android-latest MangaShelf.apk version.json \
             --title "App Android (última compilación)" \
             --notes "APK firmado con la clave del repositorio. Se instala encima de la versión anterior. Compilado desde ${GITHUB_SHA::7} (${GITHUB_REF_NAME})." \
             --prerelease --target "$GITHUB_SHA"
