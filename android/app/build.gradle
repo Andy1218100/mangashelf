@@ -10,8 +10,8 @@ android {
         applicationId 'com.mangashelf.app'
         minSdk 24
         targetSdk 34
-        versionCode 3
-        versionName '1.0.2'
+        versionCode 5
+        versionName '1.1.1'
     }
 
     // Clave fija incluida en el repositorio: así cada compilación se instala encima de la anterior sin desinstalar.
@@ -54,4 +54,9 @@ tasks.register('copyDetect', Copy) {
 }
 tasks.named('preBuild') {
     dependsOn 'copyDetect'
+}
+
+dependencies {
+    // Solo para que el navegador interno se presente como un navegador normal (Google rechaza los de las apps).
+    implementation 'androidx.webkit:webkit:1.12.1'
 }
