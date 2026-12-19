@@ -48,6 +48,7 @@ async function manhwaweb(url) {
     latest: last ? last.n : null,
     // Algunos capítulos recientes no traen enlace: en ese caso el botón «Leer» abre la página de la serie.
     latestUrl: last?.url || `https://manhwaweb.com/manhwa/${encodeURIComponent(id)}`,
+    chapters: chapters.filter((c) => c.url).map((c) => [c.n, c.url]),
   };
 }
 
@@ -93,8 +94,11 @@ function parseLectorSeries(html, slug) {
   }
   const re = new RegExp(`/comics/${slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/capitulo-(\\d+(?:\\.\\d+)?)(?=["'#?/\\s])`, 'g');
   let latest = null;
-  for (const m of html.matchAll(re)) { const n = Number(m[1]); if (latest === null || n > latest) latest = n; }
+  const found = new Map();
+  for (const m of html.matchAll(re)) { const n = Number(m[1]); found.set(n, m[1]); if (latest === null || n > latest) latest = n; }
+  const base = `https://lector-mangas.lat/comics/${encodeURIComponent(slug)}`;
   return {
+    chapters: [...found].map(([n, raw]) => [n, `${base}/capitulo-${raw}`]),
     isSeries,
     title: title.replace(/\s+/g, ' ').trim().slice(0, 200),
     cover: cover && /^https?:\/\//.test(cover) ? cover : null,
@@ -140,6 +144,7 @@ function parseOlympus(slug, series, chapters) {
     cover: typeof d?.cover === 'string' && /^https?:\/\//.test(d.cover) ? d.cover : null,
     latest: last ? last.n : null,
     latestUrl: last ? `${base}/capitulo/${encodeURIComponent(last.name)}` : base,
+    chapters: list.map((c) => [c.n, `${base}/capitulo/${encodeURIComponent(c.name)}`]),
   };
 }
 
@@ -181,6 +186,7 @@ async function olympus(url) {
   // Enlace vigente de la serie, en el mismo dominio que tenías guardado, para que MangaShelf lo actualice.
   d.url = `${u.origin}/series/comic-${encodeURIComponent(slug)}`;
   if (d.latestUrl.startsWith(OLY_SITE)) d.latestUrl = u.origin + d.latestUrl.slice(OLY_SITE.length);
+  d.chapters = d.chapters.map(([n, cu]) => [n, cu.startsWith(OLY_SITE) ? u.origin + cu.slice(OLY_SITE.length) : cu]);
   return d;
 }
 

@@ -272,7 +272,7 @@ async function watchCovers(el, onDone) {
 // Tarjeta grande: la portada abre la ficha; debajo, − / + y el botón para leer (todo con tamaño táctil).
 function cardHtml(i) {
   const errs = i.links.filter((l) => l.error).length;
-  const go = i.behind > 0 ? i.best.url : (i.readUrl || i.best?.url || i.links[0]?.url);
+  const go = i.behind > 0 ? (i.next?.url || i.best.url) : (i.readUrl || i.best?.url || i.links[0]?.url);
   const state = !i.best ? 'none' : i.behind > 0 ? 'behind' : 'ok';
   return `<div class="pcard" data-id="${esc(i.id)}">
     <a class="pc-cover" href="#/series/${enc(i.id)}" title="${esc(i.title)}">
@@ -286,7 +286,7 @@ function cardHtml(i) {
     <div class="pc-actions">
       <button class="btn" data-step="-1" title="Un capítulo menos" aria-label="Un capítulo menos">−</button>
       <button class="btn" data-step="1" title="Un capítulo más" aria-label="Un capítulo más">+</button>
-      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn primary pc-go', 'data-go') : '<span></span>'}
+      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn primary pc-go', `data-go${i.behind > 0 && i.next ? ` title="Abre el capítulo ${esc(fmtCh(i.next.n))}"` : ''}`) : '<span></span>'}
     </div>
   </div>`;
 }
@@ -294,7 +294,7 @@ function cardHtml(i) {
 function rowHtml(i) {
   const others = i.links.filter((l) => l.id !== i.best?.linkId && l.latest !== null).sort((a, b) => b.latest - a.latest);
   const errs = i.links.filter((l) => l.error).length;
-  const go = i.behind > 0 ? i.best.url : (i.readUrl || i.best?.url || i.links[0]?.url);
+  const go = i.behind > 0 ? (i.next?.url || i.best.url) : (i.readUrl || i.best?.url || i.links[0]?.url);
   return `<div class="srow" data-id="${esc(i.id)}">
     <a href="#/series/${enc(i.id)}">${coverImg(i.cover, 'thumb')}</a>
     <div class="main">
@@ -313,7 +313,7 @@ function rowHtml(i) {
     </div>
     <div class="actions">
       ${i.behind > 0 ? `<span class="badge">+${i.behind}</span>` : i.behind === 0 ? '<span class="badge ok">Al día</span>' : ''}
-      ${go ? extLink(go, i.behind > 0 ? 'Leer' : 'Abrir', 'btn sm primary', 'data-go') : ''}
+      ${go ? extLink(go, i.behind > 0 && i.next ? `Leer ${esc(fmtCh(i.next.n))}` : i.behind > 0 ? 'Leer' : 'Abrir', 'btn sm primary', 'data-go') : ''}
     </div>
   </div>`;
 }

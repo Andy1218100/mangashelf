@@ -153,14 +153,32 @@ function ownSeries(uid, id) {
   return s;
 }
 
+// Siguiente capítulo por leer (el primero mayor que el tuyo) con su enlace, si alguna web lo da.
+// Se prefiere la web más adelantada; si no tiene la lista de capítulos, sirve cualquier otra que lo tenga.
+function nextChapter(s, best) {
+  const after = s.read === null ? -Infinity : s.read;
+  const order = best ? [...s.links.filter((l) => l.id === best.id), ...s.links.filter((l) => l.id !== best.id)] : s.links;
+  for (const l of order) {
+    let hit = null;
+    for (const [n, url] of l.chapters || []) if (n > after && (!hit || n < hit.n)) hit = { n, url };
+    if (hit) return { ...hit, linkId: l.id };
+  }
+  return null;
+}
+
 function view(s) {
   const links = s.links.map((l) => {
     const site = db.sites[l.siteId];
-    return { ...l, siteName: site?.name || '?', host: site?.host || '', check: site?.check || 'auto' };
+    const { chapters, ...rest } = l; // la lista de capítulos no se envía: solo hace falta el siguiente
+    return { ...rest, chapterCount: chapters?.length || 0, siteName: site?.name || '?', host: site?.host || '', check: site?.check || 'auto' };
   });
   const best = links.reduce((b, l) => (l.latest !== null && (!b || l.latest > b.latest) ? l : b), null);
   const behind = best && s.read !== null ? Math.max(0, Math.round((best.latest - s.read) * 100) / 100) : null;
-  return { ...s, cover: coverOf(s), links, best: best ? { linkId: best.id, siteName: best.siteName, latest: best.latest, url: best.latestUrl || best.url } : null, behind };
+  return {
+    ...s, cover: coverOf(s), links, behind,
+    best: best ? { linkId: best.id, siteName: best.siteName, latest: best.latest, url: best.latestUrl || best.url } : null,
+    next: nextChapter(s, best),
+  };
 }
 
 const seriesOf = (uid) => Object.values(db.series).filter((s) => s.uid === uid).map(view);
@@ -332,6 +350,20 @@ function removeLink(uid, seriesId, linkId) {
 }
 
 // Guarda el último capítulo de un enlace y registra la novedad si ha subido.
+// Guarda los enlaces de cada capítulo de una web (los 500 más recientes), ordenados de menor a mayor.
+const MAX_CHAPTER_LINKS = 500;
+function setChapters(l, list) {
+  const seen = new Map();
+  for (const c of list) {
+    if (!Array.isArray(c)) continue;
+    let n = null;
+    try { n = chapterValue(c[0]); } catch { continue; }
+    const url = optUrl(c[1]);
+    if (n !== null && url && !seen.has(n)) seen.set(n, url);
+  }
+  l.chapters = [...seen].sort((a, b) => a[0] - b[0]).slice(-MAX_CHAPTER_LINKS);
+}
+
 function setLatest(s, l, latest, latestUrl, via) {
   const prev = l.latest;
   if (latest !== null && prev !== null && latest > prev) {
@@ -354,6 +386,7 @@ async function checkLink(s, l) {
       try { if (hostOf(d.url) === hostOf(l.url)) { l.url = normalizeUrl(d.url).href; l.match = []; } } catch { /* se queda el anterior */ }
     }
     setLatest(s, l, d.latest, d.latestUrl, 'server');
+    if (Array.isArray(d.chapters) && d.chapters.length) setChapters(l, d.chapters);
     if (!s.cover && d.cover) s.cover = d.cover;
     autoCover(s);
   } catch (e) {
