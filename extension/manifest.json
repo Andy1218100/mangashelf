@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MangaShelf",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Apunta en tu servidor MangaShelf el capítulo que lees y el último publicado en las webs que sigues.",
   "permissions": ["storage", "activeTab", "scripting", "tabs", "webNavigation"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],

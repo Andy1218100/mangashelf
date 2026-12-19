@@ -20,6 +20,10 @@ async function track(tabId, url) {
     const rule = await apiCall(`/rule?url=${encodeURIComponent(url)}`).catch(() => null);
     const [{ result } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: detectPage, args: [rule, false] });
     if (!result) return;
+    if (/(^|\.)manhwaweb\.com$/.test(new URL(url).hostname)) {
+      const [{ result: ch } = {}] = await chrome.scripting.executeScript({ target: { tabId }, func: readManhwawebChapters }).catch(() => [{}]);
+      if (Array.isArray(ch) && ch.length) result.chapters = ch;
+    }
     const res = await apiCall('/report', result);
     if (res.matched && res.changed?.length) {
       chrome.action.setBadgeBackgroundColor({ tabId, color: '#37b26c' });

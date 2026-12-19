@@ -572,6 +572,15 @@ function applyReport({ s, l, score }, url, body) {
   const chapter = chapterValue(body.chapter);
   const latest = chapterValue(body.latest, 'último capítulo');
   const out = { matched: { id: s.id, title: s.title }, changed: [] };
+  // Enlaces de capítulos leídos en tu navegador: solo se aceptan los de la misma web y la misma serie del enlace.
+  if (Array.isArray(body.chapters) && body.chapters.length) {
+    const slug = slugOf(undated(pathOf(l.url)));
+    const host = hostOf(l.url);
+    const own = body.chapters.slice(0, 5000).filter((c) => {
+      try { return Array.isArray(c) && hostOf(c[1]) === host && (!slug || undated(pathOf(c[1])).includes(slug)); } catch { return false; }
+    });
+    if (own.length) { setChapters(l, own); out.changed.push('chapters'); }
+  }
   if (body.kind === 'chapter' && chapter !== null) {
     if (s.read === null || chapter > s.read || body.force) {
       s.read = chapter; s.readUrl = url; s.readAt = now(); out.changed.push('read');
