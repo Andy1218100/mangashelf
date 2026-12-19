@@ -115,7 +115,8 @@ const LIST_NAME = { siguiendo: 'Siguiendo', pendiente: 'Pendiente', finalizado: 
 function setupImport() {
   let host = '';
   try { host = new URL(tab.url).hostname.toLowerCase(); } catch { return; }
-  const list = LIST_SITES[host.replace(/^www\./, '')];
+  const bare = host.replace(/^www\./, '');
+  const list = LIST_SITES[bare] || (/^zonaolympus\./i.test(bare) ? LIST_SITES['olympusxyz.com'] : null);
   if (list) return setupLector(list);
   if (host !== 'manhwaweb.com' && host !== 'www.manhwaweb.com') return;
   const box = $('#imp');
@@ -162,7 +163,6 @@ let listSite = null;
 const LIST_SITES = {
   'lector-mangas.lat': { name: 'Lector Manga', scan: scanLectorMangaSeries, read: readLectorMangaSeries, empty: 'Abre el catálogo, una lista o el inicio.' },
   'olympusxyz.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, library: readOlympusLibrary, empty: 'Abre el archivo de series, los rankings o el inicio.' },
-  'zonaolympus.gettocaboca.com': { name: 'Olympus', scan: scanOlympusSeries, read: readOlympusSeries, library: readOlympusLibrary, empty: 'Abre el archivo de series, los rankings o el inicio.' },
 };
 
 async function setupLector(site) {

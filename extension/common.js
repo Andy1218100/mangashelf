@@ -221,7 +221,8 @@ async function readLectorMangaSeries(slugs) {
 // Se inyecta en olympusxyz.com (o su otro dominio): lista las series que enlaza la página.
 // Devuelve [{ slug, title }] con el identificador de la API (sin el «comic-» de la URL).
 function scanOlympusSeries() {
-  const hosts = ['olympusxyz.com', 'www.olympusxyz.com', 'zonaolympus.gettocaboca.com'];
+  // Olympus cambia de dominio: olympusxyz.com y cualquier «zonaolympus.<dominio>».
+  const isOly = (h) => /^(www\.)?olympusxyz\.com$/i.test(h) || /^zonaolympus\./i.test(h);
   const found = new Map();
   // El texto de la tarjeta viene mezclado: inicial, «201 caps», estado y título. Se deja solo el título.
   const clean = (t) => String(t || '').replace(/\s+/g, ' ').trim()
@@ -231,7 +232,7 @@ function scanOlympusSeries() {
   for (const a of document.querySelectorAll('a[href]')) {
     let u;
     try { u = new URL(a.href, location.href); } catch { continue; }
-    if (!hosts.includes(u.hostname)) continue;
+    if (!isOly(u.hostname)) continue;
     const m = u.pathname.match(/^\/series\/comic-([\w.-]+)\/?$/);
     if (!m) continue;
     const t = clean(a.textContent) || clean(a.getAttribute('aria-label'));
@@ -285,9 +286,11 @@ async function readManhwawebChapters() {
     const r = await fetch(`https://api.manhwaweb.com/manhwa/see/${encodeURIComponent(id)}`, { credentials: 'omit' });
     if (!r.ok) return null;
     const d = await r.json();
+    const linkOf = (c) => (typeof c?.link === 'string' && c.link) || (Array.isArray(c?.versions) ? c.versions : []).map((x) => x?.link).find((x) => typeof x === 'string' && x)
+      || `https://manhwaweb.com/leer/${encodeURIComponent(id)}-${c.chapter}`;
     return (Array.isArray(d.chapters) ? d.chapters : [])
-      .map((c) => [Number(c?.chapter), typeof c?.link === 'string' ? c.link : null])
-      .filter(([n, u]) => Number.isFinite(n) && u);
+      .filter((c) => Number.isFinite(Number(c?.chapter)))
+      .map((c) => [Number(c.chapter), linkOf(c)]);
   } catch { return null; }
 }
 

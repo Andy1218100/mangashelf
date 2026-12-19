@@ -24,6 +24,7 @@ final class Prefs {
     boolean noRedirects() { return sp.getBoolean("noRedirects", true); }
     String extraBlock() { return sp.getString("extraBlock", ""); }
     String lastUrl() { return sp.getString("lastUrl", ""); }
+    String lastHost() { try { return android.net.Uri.parse(lastUrl()).getHost(); } catch (Exception e) { return null; } }
     boolean configured() { return !server().isEmpty() && !token().isEmpty(); }
 
     /** ¿Está desactivado el bloqueo en este sitio? (como el interruptor de Shields de Brave) */

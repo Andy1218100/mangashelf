@@ -125,6 +125,26 @@ public class SettingsActivity extends Activity {
         });
         col.addView(upd);
 
+        TextView cl = new TextView(this);
+        cl.setTextColor(Color.parseColor("#9a9aa6"));
+        cl.setTextSize(13);
+        cl.setPadding(0, dp(22), 0, dp(4));
+        cl.setText("Si una web se ve vieja o falla tras una actualización: borra la caché y las cookies que no son de sesión. "
+                + "No cierra tu sesión en MangaShelf, Olympus, ManhwaWeb ni Lector Manga.");
+        col.addView(cl);
+        Button clean = new Button(this);
+        clean.setText("Borrar caché y cookies no necesarias");
+        clean.setAllCaps(false);
+        clean.setOnClickListener(v -> {
+            clean.setEnabled(false);
+            cl.setText("Limpiando…");
+            Cleaner.clean(this, prefs, kept -> {
+                clean.setEnabled(true);
+                cl.setText("Listo: caché y cookies borradas; se conservaron " + kept + " cookies de sesión. Recarga la página abierta.");
+            });
+        });
+        col.addView(clean);
+
         TextView ver = new TextView(this);
         ver.setTextColor(Color.parseColor("#9a9aa6"));
         ver.setTextSize(13);
