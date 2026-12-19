@@ -14,7 +14,11 @@ final class Prefs {
         sp = c.getSharedPreferences("mangashelf", Context.MODE_PRIVATE);
     }
 
-    String server() { return sp.getString("server", "").trim().replaceAll("/+$", ""); }
+    String server() {
+        String v = sp.getString("server", "").trim().replaceAll("/+$", "");
+        // Si se escribió sin http(s)://, se asume https.
+        return v.isEmpty() || v.matches("(?i)^https?://.*") ? v : "https://" + v;
+    }
     String token() { return sp.getString("token", "").trim(); }
     boolean adblock() { return sp.getBoolean("adblock", true); }
     boolean noRedirects() { return sp.getBoolean("noRedirects", true); }

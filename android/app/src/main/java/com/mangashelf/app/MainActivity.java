@@ -103,6 +103,10 @@ public class MainActivity extends Activity {
         AdBlock.init(this, prefs);
         buildUi();
         setupWeb();
+        Updater.autoCheck(this, i -> showStatus("Hay una versión nueva de la app: " + i.name, "Actualizar", () -> {
+            hideStatus();
+            Updater.offer(this, i);
+        }, 0));
         String shared = sharedUrl(getIntent());
         String start = shared != null ? shared : (prefs.lastUrl().isEmpty() ? prefs.server() : prefs.lastUrl());
         if (start.isEmpty()) {
@@ -404,6 +408,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 bar.setVisibility(View.GONE);
                 lastFinished = url;
+                hookLibrary(url);
                 applyCosmetics(url);
                 ui.postDelayed(() -> applyCosmetics(url), 2500); // elementos que la web añade tarde
                 maybeTrack(url, 1500);
@@ -583,6 +588,16 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** En tu MangaShelf, los enlaces que abren otra pestaña (Leer, Abrir, Cap. N) se abren en la app directamente. */
+    private void hookLibrary(String url) {
+        String sh = hostOf(prefs.server());
+        if (sh.isEmpty() || !sh.equals(hostOf(url))) return;
+        web.evaluateJavascript("(function(){if(window.__msHook)return;window.__msHook=1;"
+                + "document.addEventListener('click',function(e){var a=e.target.closest&&e.target.closest('a[target=\\\"_blank\\\"]');"
+                + "if(!a||!/^https?:/i.test(a.href))return;e.preventDefault();e.stopPropagation();"
+                + "setTimeout(function(){MSBridge.openFromLibrary(a.href);},0);},true);})()", null);
+    }
+
     /** ¿Está activo el bloqueo para la página actual? (ajuste general + interruptor por sitio) */
     private boolean shieldsOn(String host) {
         return prefs.adblock() && !prefs.siteOff(host);
@@ -601,6 +616,11 @@ public class MainActivity extends Activity {
         decided[0] = true;
         ui.post(() -> destroyQuietly(tmp));
         String opener = pageHost;
+        String cur = web.getUrl();
+        if (cur != null && hostOf(cur).equals(hostOf(prefs.server())) && !hostOf(cur).isEmpty()) {
+            load(url); // ventana nueva abierta desde tu biblioteca
+            return;
+        }
         if (shieldsOn(opener) && AdBlock.blockedPopup(url, opener)) {
             notePopup(url);
         } else if (site(url).equals(site(web.getUrl() == null ? "" : web.getUrl())) || !prefs.noRedirects()) {
@@ -848,6 +868,20 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- añadir varias series de un listado
 
     private final class Bridge {
+        /** Lo llama la página de tu MangaShelf al tocar «Leer» / «Abrir»: se abre aquí, sin pasar por el bloqueo. */
+        @JavascriptInterface
+        public void openFromLibrary(String url) {
+            ui.post(() -> {
+                String cur = web.getUrl();
+                String sh = hostOf(prefs.server());
+                if (cur == null || sh.isEmpty() || !sh.equals(hostOf(cur))) return; // solo desde tu biblioteca
+                if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+                userNavAt = SystemClock.uptimeMillis();
+                hideStatus();
+                web.loadUrl(url);
+            });
+        }
+
         @JavascriptInterface
         public void done(String nonce, String json) {
             ui.post(() -> {
