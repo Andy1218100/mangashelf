@@ -2,7 +2,6 @@ package com.mangashelf.app;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.Dialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -146,6 +145,11 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (authWeb != null) {
+            if (authWeb.canGoBack()) authWeb.goBack();
+            else closeAuthWindow();
+            return;
+        }
         if (web.canGoBack()) web.goBack();
         else super.onBackPressed();
     }
@@ -353,6 +357,10 @@ public class MainActivity extends Activity {
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 String url = r.getUrl().toString();
                 if (!url.startsWith("http://") && !url.startsWith("https://")) return true; // sin abrir otras apps
+                if (r.isForMainFrame() && isSignIn(r.getUrl().getHost())) {
+                    userNavAt = SystemClock.uptimeMillis();
+                    return false; // inicio de sesión de Google en la misma pestaña
+                }
                 if (r.isForMainFrame()) {
                     // Como Brave: el destino de una redirección o de un enlace no puede estar en las listas de anuncios.
                     if (shieldsOn(pageHost) && AdBlock.blockedPopup(url, pageHost)) {
@@ -427,6 +435,13 @@ public class MainActivity extends Activity {
                     @Override
                     public boolean shouldOverrideUrlLoading(WebView x, WebResourceRequest r) {
                         if (auth[0]) return !r.getUrl().toString().startsWith("http");
+                        // Google abre la ventana en blanco y luego la lleva a accounts.google.com: también aquí se reconoce.
+                        if (!decided[0] && isSignIn(r.getUrl().getHost())) {
+                            auth[0] = true;
+                            decided[0] = true;
+                            showAuthWindow(x);
+                            return false;
+                        }
                         popupTarget(x, r.getUrl().toString(), decided);
                         return true;
                     }
@@ -452,7 +467,7 @@ public class MainActivity extends Activity {
                     @Override
                     public void onCloseWindow(WebView w) {
                         // Google cierra su ventana al terminar y la página de origen recibe la sesión.
-                        if (authDialog != null) authDialog.dismiss();
+                        if (w == authWeb) closeAuthWindow();
                         else destroyQuietly(w);
                     }
                 });
@@ -508,35 +523,51 @@ public class MainActivity extends Activity {
         return host != null && (host.equals("accounts.google.com") || host.equals("accounts.youtube.com"));
     }
 
-    private Dialog authDialog;
+    private LinearLayout authView;
+    private WebView authWeb;
 
-    /** Muestra la ventana de inicio de sesión de Google tal cual, enlazada a la página que la abrió (window.opener). */
+    /** Muestra la ventana de inicio de sesión de Google encima de la app, unida a la página que la abrió (window.opener). */
     private void showAuthWindow(WebView popup) {
-        if (authDialog != null) return;
-        Dialog d = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+        if (authView != null) return;
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setBackgroundColor(BG);
+        col.setBackgroundColor(Color.WHITE);
+        col.setClickable(true);
+        col.setFitsSystemWindows(true);
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setBackgroundColor(BG);
         top.setPadding(dp(12), 0, dp(4), 0);
         TextView t = new TextView(this);
         t.setText("Iniciar sesión con Google");
         t.setTextColor(FG);
-        top.addView(t, new LinearLayout.LayoutParams(0, dp(44), 1f));
         t.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(tool("✕", v -> d.dismiss()), new LinearLayout.LayoutParams(dp(44), dp(44)));
-        col.addView(top);
+        top.addView(t, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        top.addView(tool("✕", v -> closeAuthWindow()), new LinearLayout.LayoutParams(dp(44), dp(44)));
+        col.addView(top, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(46)));
         if (popup.getParent() != null) ((android.view.ViewGroup) popup.getParent()).removeView(popup);
+        popup.setBackgroundColor(Color.WHITE);
         col.addView(popup, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        d.setContentView(col);
-        d.setOnDismissListener(x -> {
-            authDialog = null;
-            col.removeView(popup);
-            destroyQuietly(popup);
-        });
-        authDialog = d;
-        d.show();
+        addContentView(col, new android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+        authView = col;
+        authWeb = popup;
+        hideStatus();
+    }
+
+    private void closeAuthWindow() {
+        if (authView == null) return;
+        LinearLayout v = authView;
+        WebView w = authWeb;
+        authView = null;
+        authWeb = null;
+        if (v.getParent() != null) ((android.view.ViewGroup) v.getParent()).removeView(v);
+        if (w != null) {
+            v.removeView(w);
+            destroyQuietly(w);
+        }
+        // La página de ManhwaWeb guarda la sesión al recibir la respuesta de Google; se recarga para verla.
+        ui.postDelayed(() -> { if (isManhwaweb(pageHost)) web.reload(); }, 1200);
     }
 
     // ---------------------------------------------------------------- bloqueo (estilo Brave Shields)
@@ -579,6 +610,7 @@ public class MainActivity extends Activity {
 
     private void notePopup(String url) {
         String host = hostOf(url);
+        if (isSignIn(host)) return; // la ventana de Google se maneja aparte
         ui.post(() -> showStatus("Ventana o redirección bloqueada: " + host, "Abrir", () -> {
             hideStatus();
             userNavAt = SystemClock.uptimeMillis();
