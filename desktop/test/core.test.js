@@ -10,7 +10,13 @@ test('normalize: direcciones, IP locales y búsquedas', () => {
   assert.equal(u.normalize('localhost:4580/x'), 'http://localhost:4580/x');
   assert.equal(u.normalize('solo leveling'), 'https://duckduckgo.com/?q=solo%20leveling');
   assert.equal(u.normalize('javascript:alert(1)').startsWith('https://duckduckgo.com/'), true);
+});
+
+test('cleanServer: se queda solo con el origen', () => {
   assert.equal(u.cleanServer('ejemplo.com/'), 'https://ejemplo.com');
+  assert.equal(u.cleanServer('https://ejemplo.com/#/biblioteca'), 'https://ejemplo.com');
+  assert.equal(u.cleanServer(' http://192.168.1.10:4580/index.html?x=1 '), 'http://192.168.1.10:4580');
+  assert.equal(u.cleanServer(''), '');
 });
 
 test('sameSite: Olympus cambia de dominio y cuenta como uno', () => {

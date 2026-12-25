@@ -28,10 +28,14 @@ function normalize(input) {
   return `https://duckduckgo.com/?q=${encodeURIComponent(s)}`;
 }
 
-/** Dirección del servidor tal como se escribe en Ajustes. */
+/**
+ * Dirección del servidor tal como se escribe en Ajustes. Solo se conserva el origen: si se pega la dirección de una
+ * página de la web (https://servidor/#/serie/…), las llamadas a /api acabarían en «/».
+ */
 function cleanServer(input) {
-  const s = String(input || '').trim().replace(/\/+$/, '');
-  return !s || isHttp(s) ? s : `https://${s}`;
+  const s = String(input || '').trim();
+  if (!s) return '';
+  return originOf(isHttp(s) ? s : `https://${s}`) || s;
 }
 
 /** Funciones de common.js que listan y leen las series de un catálogo. */
