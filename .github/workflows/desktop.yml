@@ -1,0 +1,66 @@
+name: App de escritorio
+
+# Compila el instalador de Windows. En main lo publica en la release «desktop-latest»; en un pull request solo lo
+# deja como artefacto para probarlo.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'extension/common.js'
+      - 'android/app/src/main/assets/blocklist.txt'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - run: npm ci
+
+      # Cada compilación lleva un número mayor que la anterior: así la app instalada ve que hay una versión nueva.
+      - run: npm version --no-git-tag-version "1.0.${{ github.run_number }}"
+
+      - run: npm test
+
+      - name: Compilar
+        run: npm run dist
+
+      - name: Guardar el instalador como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: MangaShelf-Setup
+          path: desktop/dist/MangaShelf-Setup.exe
+
+      - name: Publicar en la release desktop-latest
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete desktop-latest --cleanup-tag --yes || true
+          gh release create desktop-latest dist/MangaShelf-Setup.exe dist/latest.yml \
+            --title "App de escritorio para Windows (última compilación)" \
+            --notes "Instalador sin firma digital: Windows puede mostrar un aviso de SmartScreen. Compilado desde ${GITHUB_SHA::7}." \
+            --prerelease --target "$GITHUB_SHA"

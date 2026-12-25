@@ -105,6 +105,8 @@ server/
   zipwrite.js     empaqueta la extensión para descargarla
 public/           interfaz web (sin frameworks)
 extension/        extensión de navegador (Manifest V3)
+android/          app de Android
+desktop/          app de escritorio para Windows (Electron)
 ```
 
 ## Límites conocidos
@@ -127,6 +129,17 @@ Un navegador con seguimiento para el teléfono (carpeta `android/`). Abre las we
 - **Compartir:** también acepta enlaces compartidos desde otras apps.
 - La detección vive en `extension/common.js`; la app la copia al compilar, así que mejorar la extensión mejora la app.
 - **Cuentas:** la app no guarda ni envía tus sesiones; si una web necesita iniciar sesión, hazlo dentro de la app (Google no permite su inicio de sesión en apps con navegador propio, así que con esas cuentas ManhwaWeb no deja entrar; la lectura pública sigue funcionando y la biblioteca se importa desde el PC con la extensión).
+
+## App de escritorio (Windows)
+
+El mismo navegador con seguimiento que la app de Android, para PC (carpeta `desktop/`, hecha con Electron). Usa la detección de `extension/common.js` y las rutas `/api/ext/*`, así que el servidor no cambia.
+
+- **Instalar:** descarga `MangaShelf-Setup.exe` de la release [desktop-latest](../../releases/tag/desktop-latest) (la compila GitHub Actions al subir a `main` cambios de `desktop/` o de `extension/common.js`). El instalador no está firmado: Windows puede mostrar un aviso de SmartScreen. La app busca versiones nuevas al abrirse (cada 12 h) y en Ajustes, y pregunta antes de instalar.
+- **Configurar:** al abrirla por primera vez pide la dirección del servidor y el token de la extensión. El token se guarda cifrado con tu cuenta de Windows.
+- **Uso:** igual que en Android: seguimiento automático, **Añadir** desde la barra inferior, varias series desde un catálogo, importar ManhwaWeb y Olympus (menú ⋮), bloqueo de anuncios y de ventanas emergentes con interruptor por sitio, y limpieza de caché y cookies.
+- **Teclado:** Alt+← / Alt+→, F5, Ctrl+L (dirección), Ctrl + / − / 0 (zoom), F11 (pantalla completa; Esc para salir).
+- **Cuentas de Google:** Google bloquea el inicio de sesión en apps con navegador propio. Si entras a ManhwaWeb con Google, importa la biblioteca con la extensión.
+- **Desarrollo:** `cd desktop && npm install && npm start`; pruebas con `npm test`; instalador con `npm run dist` (en Windows).
 
 ## Usuarios
 

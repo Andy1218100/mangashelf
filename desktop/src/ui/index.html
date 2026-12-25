@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>MangaShelf</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<header>
+  <button id="back" title="Atrás (Alt+←)" aria-label="Atrás">‹</button>
+  <button id="forward" title="Adelante (Alt+→)" aria-label="Adelante">›</button>
+  <button id="reload" title="Recargar (F5)" aria-label="Recargar">⟳</button>
+  <button id="home" class="word" title="Abrir tu biblioteca">Biblioteca</button>
+  <form id="nav"><input id="url" spellcheck="false" autocomplete="off" placeholder="Dirección o búsqueda" aria-label="Dirección o búsqueda"></form>
+  <button id="shield" class="word" hidden></button>
+  <button id="more" title="Menú" aria-label="Menú">⋮</button>
+</header>
+<div id="bar"></div>
+<main id="panel"></main>
+<footer id="status" role="status" hidden>
+  <span id="status-text"></span>
+  <button id="status-action" class="word"></button>
+  <button id="status-close" title="Cerrar" aria-label="Cerrar">✕</button>
+</footer>
+<script src="ui.js"></script>
+</body>
+</html>
